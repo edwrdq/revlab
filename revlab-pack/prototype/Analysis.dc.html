@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Analysis workstation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#aeb7bf}
+a{color:#0a2a8a}a:hover{color:#8a0a0a}
+.ws button,.ws input{font:14px/1.2 Arial,Helvetica,sans-serif;color:#000;border-radius:0;min-height:34px;box-sizing:border-box}
+.ws button{background:#b9c2ca;border:2px solid;border-color:#eef2f5 #55606a #55606a #eef2f5;padding:0 10px;cursor:pointer}
+.ws button:hover{background:#c8d0d7}
+.ws button:active,.ws button[aria-pressed=true]{border-color:#55606a #eef2f5 #eef2f5 #55606a;background:#98a3ad}
+.ws button.go{font-weight:700}
+.ws .flat{border-color:transparent;background:transparent;text-align:left}.ws .flat:hover{background:#c8d0d7}
+.ws .flat[aria-pressed=true],.ws .flat[aria-expanded=true]{background:#12307c;color:#fff;border-color:#12307c}
+.ws input{background:#fff;border:2px solid;border-color:#55606a #eef2f5 #eef2f5 #55606a;padding:0 6px;width:100%}
+.ws :focus-visible{outline:2px dotted #000;outline-offset:-5px}
+.ws .cmd:focus-visible{outline:0}
+.ws .out{border:2px solid;border-color:#eef2f5 #55606a #55606a #eef2f5;background:#aeb7bf;box-sizing:border-box;min-width:0}
+.ws .in{border:2px solid;border-color:#55606a #eef2f5 #eef2f5 #55606a;box-sizing:border-box;min-width:0}
+.ws h2{margin:0;font:700 14px/24px Arial,Helvetica,sans-serif;padding:0 8px;background:#5b6f86;color:#fff}
+.ws .desk{display:grid;grid-template-columns:276px minmax(0,1fr) 372px;gap:4px;flex:1}
+@media(max-width:1100px){.ws .desk{grid-template-columns:minmax(0,1fr)}}
+@media(pointer:coarse){.ws button,.ws input{min-height:44px}}
+</style>
+</helmet>
+<main class="ws" style="box-sizing: border-box; min-height: 100vh; background: #aeb7bf; color: #000000; font: 14px/1.35 Arial, Helvetica, sans-serif; display: flex; flex-direction: column; gap: 4px; padding: 4px">
+  <header style="background: #12307c; color: #ffffff; display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: center; padding: 5px 10px"><h1 style="margin: 0; font: 700 15px/1.3 Arial, Helvetica, sans-serif">revlab</h1><span>{{ title }}</span><span style="margin-left: auto">{{ status }}</span></header>
+  <nav style="display: flex; flex-wrap: wrap; gap: 2px; align-items: center" onKeyDown="{{ menuKey }}">
+    <sc-for list="{{ menus }}" as="m" hint-placeholder-count="4"><div style="position: relative"><button class="flat" aria-expanded="{{ m.open }}" onClick="{{ m.toggle }}">{{ m.name }}</button><sc-if value="{{ m.open }}" hint-placeholder-val="{{ false }}"><div class="out" style="position: absolute; z-index: 5; top: 100%; left: 0; width: 176px; display: grid; padding: 2px"><sc-for list="{{ m.items }}" as="i" hint-placeholder-count="4"><button class="flat" onClick="{{ i.run }}">{{ i.name }}</button></sc-for></div></sc-if></div></sc-for>
+    <span style="flex: 1"></span>
+    <button aria-label="Hold to rev" onPointerDown="{{ press }}" onPointerUp="{{ release }}" onPointerLeave="{{ release }}" onKeyDown="{{ press }}" onKeyUp="{{ release }}" onBlur="{{ release }}" style="touch-action: none; user-select: none; min-width: 120px">Hold to rev</button>
+    <button aria-pressed="{{ sound }}" onClick="{{ toggleSound }}">{{ soundText }}</button>
+    <button class="go" onClick="{{ solve }}" style="min-width: 120px">Solve</button>
+  </nav>
+  <div class="desk">
+    <div class="out" style="display: flex; flex-direction: column">
+      <h2>Model</h2>
+      <div class="in" style="background: #ffffff; margin: 6px; padding: 4px">
+        <sc-for list="{{ tree }}" as="t" hint-placeholder-count="7"><div style="display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: stretch"><span aria-hidden="true" style="border-left: 1px dotted #55606a; margin-left: 9px; position: relative"><i style="position: absolute; left: 0; top: 50%; width: 11px; border-top: 1px dotted #55606a"></i></span><button class="flat" aria-pressed="{{ t.on }}" onClick="{{ t.pick }}" style="min-height: 28px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 6px"><span>{{ t.name }}</span><span style="white-space: nowrap">{{ t.val }}</span></button></div></sc-for>
+      </div>
+      <h2>{{ formName }}</h2>
+      <div style="padding: 8px 8px 10px; display: grid; gap: 8px">
+        <sc-if value="{{ isBlock }}" hint-placeholder-val="{{ true }}">
+          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px"><sc-for list="{{ layouts }}" as="l" hint-placeholder-count="3"><button aria-pressed="{{ l.on }}" onClick="{{ l.pick }}">{{ l.name }}</button></sc-for></div>
+        </sc-if>
+        <sc-for list="{{ fields }}" as="r" hint-placeholder-count="3">
+          <div style="display: grid; gap: 3px"><label for="{{ r.id }}" style="display: flex; justify-content: space-between">{{ r.label }}<span>{{ r.range }}</span></label><div style="display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; gap: 3px"><button aria-label="{{ r.down }}" onClick="{{ r.dec }}">−</button><input id="{{ r.id }}" inputmode="decimal" value="{{ r.v }}" onChange="{{ r.type }}" onBlur="{{ r.commit }}" onKeyDown="{{ r.key }}"><button aria-label="{{ r.up }}" onClick="{{ r.inc }}">+</button></div></div>
+        </sc-for>
+        <p style="margin: 0">{{ formNote }}</p>
+      </div>
+    </div>
+    <div class="out" style="display: flex; flex-direction: column">
+      <div style="display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; align-items: center">
+        <sc-for list="{{ modes }}" as="m" hint-placeholder-count="4"><button aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for>
+        <span style="flex: 1"></span>
+        <button aria-pressed="{{ mesh }}" onClick="{{ toggleMesh }}">Mesh</button>
+        <button aria-label="Previous cylinder" onClick="{{ prevCyl }}">◄</button><span style="min-width: 88px; text-align: center">{{ viewName }}</span><button aria-label="Next cylinder" onClick="{{ nextCyl }}">►</button>
+      </div>
+      <canvas class="in" ref="{{ setCv }}" role="img" aria-label="Meshed section through the engine, coloured by the selected result" style="display: block; width: 100%; flex: 1 1 520px; height: 520px; min-height: 420px; background: #000000"></canvas>
+    </div>
+    <div class="out" style="display: flex; flex-direction: column">
+      <h2>Power and torque</h2>
+      <div style="padding: 8px; display: grid; gap: 4px">
+        <div style="display: flex; flex-wrap: wrap; gap: 2px 18px; align-items: baseline"><span><b style="font-size: 24px; color: #a00000">{{ hp }}</b> hp <b>{{ dhp }}</b></span><span><b style="font-size: 24px; color: #0a2a8a">{{ tq }}</b> lb-ft <b>{{ dtq }}</b></span></div>
+        <svg class="in" viewBox="0 0 352 220" role="img" aria-label="Power and torque by rpm, this solution and the one before" style="display: block; width: 100%; height: auto; background: #ffffff; font-size: 13px">
+          <sc-for list="{{ ch.ys }}" as="y" hint-placeholder-count="5"><g><line x1="38" x2="340" y1="{{ y.y }}" y2="{{ y.y }}" stroke="#a9b0b6" stroke-dasharray="1 3"></line><text x="33" y="{{ y.ty }}" text-anchor="end">{{ y.v }}</text></g></sc-for>
+          <sc-for list="{{ ch.xs }}" as="x" hint-placeholder-count="7"><text x="{{ x.x }}" y="212" text-anchor="middle">{{ x.v }}</text></sc-for>
+          <path d="M38 12V192H340" fill="none" stroke="#000000"></path>
+          <path d="{{ ch.ohp }}" fill="none" stroke="#a00000" stroke-dasharray="5 4"></path><path d="{{ ch.otq }}" fill="none" stroke="#0a2a8a" stroke-dasharray="5 4"></path>
+          <path d="{{ ch.tq }}" fill="none" stroke="#0a2a8a" stroke-width="2"></path><path d="{{ ch.hp }}" fill="none" stroke="#a00000" stroke-width="2"></path>
+        </svg>
+        <span>Dashed is the solution before.</span>
+      </div>
+      <h2>Cylinder pressure, bar, by crank angle</h2>
+      <div style="padding: 8px; flex: 1; display: flex"><canvas class="in" ref="{{ setTrace }}" role="img" aria-label="Pressure in every cylinder over two crank turns" style="display: block; width: 100%; height: 210px; flex: 1; background: #ffffff"></canvas></div>
+    </div>
+  </div>
+  <div class="out">
+    <h2>Session</h2>
+    <div class="in" ref="{{ setLog }}" tabindex="0" aria-label="Session log" style="margin: 4px 4px 0; height: 116px; overflow-y: auto; background: #ffffff; padding: 4px 8px; font: 14px/1.3 'Courier New', Courier, monospace; white-space: pre-wrap"><sc-for list="{{ log }}" as="g" hint-placeholder-count="5"><div style="color: {{ g.c }}">{{ g.t }}</div></sc-for></div>
+    <label style="display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 4px 4px 4px 12px; font-family: 'Courier New', Courier, monospace; font-weight: 700">Command &gt;<input class="cmd" id="command" autocomplete="off" spellcheck="false" placeholder="BORE,90 then SOLVE. HELP lists the rest." value="{{ cmd }}" onChange="{{ typeCmd }}" onKeyDown="{{ runKey }}" style="font-family: 'Courier New', Courier, monospace; font-size: 16px"></label>
+  </div>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { layout: 'I', n: 4, bore: 86, stroke: 86, cr: 11, cam: 58, hdr: 620, ign: 1, afr: 12.8, boost: 0, lim: 8400, rpm: 850, sound: false,
+    sel: 'block', mode: 'temp', mesh: true, view: 0, menu: '', cmd: '', draft: {},
+    last: { layout: 'I', n: 4, bore: 86, stroke: 86, cr: 11, cam: 58, hdr: 620, ign: 1, afr: 12.8, boost: 0, lim: 8400 },
+    prev: { layout: 'I', n: 4, bore: 86, stroke: 86, cr: 10.2, cam: 38, hdr: 900, ign: -2, afr: 12.8, boost: 0, lim: 7600 },
+    log: [{ t: 'Demo numbers. Nothing here is solved for real yet.' }, { t: '> CAM,58' }, { t: '> HDR,620' }, { t: '> SOLVE' }, { t: '  Done. 186 hp at 8100, 140 lb-ft at 6300.' }] };
+  setTrace = (el) => { this.trace = el; };
+  setLog = (el) => { this.logEl = el; };
+  // Placeholder model: shaped to feel right, not physics. The real simulator replaces torque().
+  disp(s) { return Math.PI / 4 * s.bore * s.bore * s.stroke * s.n / 1e6; }
+  cyls(s) {
+    const n = s.n, two = s.layout !== 'I', key = s.layout + n;
+    const T = { I1: [1], I2: [1, 2], I3: [1, 3, 2], I4: [1, 3, 4, 2], I5: [1, 2, 4, 5, 3], I6: [1, 5, 3, 6, 2, 4], I8: [1, 6, 2, 5, 8, 3, 7, 4], V6: [1, 2, 3, 4, 5, 6], V8: [1, 8, 4, 3, 6, 5, 7, 2], F4: [1, 3, 2, 4], F6: [1, 6, 2, 4, 3, 5] };
+    const inl = (m) => { if (T['I' + m]) return T['I' + m]; const a = []; for (let i = 1; i <= m; i += 2) a.push(i); for (let i = m - m % 2; i > 0; i -= 2) a.push(i); return a; };
+    const alt = key === 'V6' || key === 'V8' || key === 'F4';
+    const o = T[key] || (two ? inl(n / 2).flatMap((c) => [c, c + n / 2]) : inl(n));
+    this.orderText = o.join('-');
+    return Array.from({ length: n }, (_, i) => ({ num: i + 1, bank: !two ? 0 : alt ? i % 2 : (i < n / 2 ? 0 : 1), slot: !two ? i : alt ? i >> 1 : i % (n / 2), fire: o.indexOf(i + 1) * 720 / n }));
+  }
+  knock(s, r) { return s.ign + this.mapAt(s, r) + this.spool(s, r) * 7 + (s.cr - 11) * 2.2 + Math.max(0, s.afr - 13.2) * 3; }
+  spool(s, r) { return s.boost / (1 + Math.exp(-(r - 3300) / 380)); }
+  mapAt(s, r) { if (!s.map) return 0; const c = Math.max(0, Math.min(9, Math.round(r / 1000) - 1)); return s.map[0][c]; }
+  torque(s, r) {
+    const cam = s.cam / 100, p = (3900 + cam * 4600) * Math.sqrt(86 / s.stroke), x = (r - p) / p;
+    let v = 1 - (x < 0 ? 0.35 + 0.5 * cam : 1.5) * x * x;
+    const rt = 6000 * 650 / s.hdr, g = (r - rt) / 900;
+    v *= 0.99 + 0.07 * Math.exp(-(g * g));
+    const d = (s.ign + this.mapAt(s, r) - 2 + this.spool(s, r) * 3) / 20, a = (s.afr - 12.8) / 6;
+    v *= (1 - 0.9 * d * d) * (1 - a * a) * (1 + (s.cr - 11) * 0.018);
+    v *= 1 + this.spool(s, r) * 0.8;
+    if (this.knock(s, r) > 6) v *= 0.93;
+    return Math.max(0, 90 * this.disp(s) * v * 0.7376);
+  }
+  curve(s) { const o = []; for (let r = 1500; r <= s.lim; r += 100) { const t = this.torque(s, r); o.push([r, t, t * r / 5252]); } return o; }
+  peak(c, k) { return c.reduce((a, b) => b[k] > a[k] ? b : a); }
+  chart(s, base, w, h, pad, upto) {
+    const now = this.curve(s), old = base ? this.curve(base) : null;
+    const top = Math.max(...now.map((p) => Math.max(p[1], p[2])), ...(old || []).map((p) => Math.max(p[1], p[2]))) * 1.1;
+    const st = top > 1200 ? 400 : top > 600 ? 200 : top > 300 ? 100 : top > 120 ? 50 : 20, max = Math.ceil(top / st) * st;
+    const rmax = Math.max(s.lim, base ? base.lim : 0, 7000), X = (r) => pad + (r - 1000) / (rmax - 1000) * (w - pad - 12), Y = (v) => h - 28 - v / max * (h - 40);
+    const path = (c, k) => c.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[k]).toFixed(1)).join('') || 'M0 0';
+    const cut = upto ? now.filter((p) => p[0] <= upto) : now, ph = this.peak(now, 2), pt = this.peak(now, 1);
+    const ys = [], xs = [];
+    for (let v = 0; v <= max; v += st) ys.push({ v, y: Y(v), ty: Y(v) + 5 });
+    for (let r = 2000; r <= rmax; r += rmax > 9500 ? 2000 : 1000) xs.push({ v: r / 1000 + 'k', x: X(r) });
+    return { hp: path(cut, 2), tq: path(cut, 1), ohp: old ? path(old, 2) : 'M0 0', otq: old ? path(old, 1) : 'M0 0', ys, xs, X, Y, w, h, ph, pt, oph: old ? this.peak(old, 2) : null, opt: old ? this.peak(old, 1) : null };
+  }
+  name(s) { return s.n === 1 ? 'Single' : ({ I: 'Inline-', V: 'V', F: 'Flat-' })[s.layout] + s.n; }
+  code(s) { return [s.layout + s.n, s.bore + 'x' + s.stroke, 'cr' + s.cr, 'cam' + s.cam, 'h' + s.hdr, 'i' + s.ign, 'f' + s.afr, 'b' + s.boost, 'r' + s.lim].join('_'); }
+  setLayout(l) { this.setState((s) => ({ layout: l, n: l === 'I' ? s.n : Math.max(2, s.n + s.n % 2) })); }
+  addCyl(d) { this.setState((s) => { const k = s.layout === 'I' ? 1 : 2; return { n: Math.max(k, Math.min(12, s.n + d * k)) }; }); }
+  set(k) { return (e) => this.setState({ [k]: +e.target.value }); }
+
+  sim = { rpm: 850, crank: 40, thr: 0, hold: false, mode: 'free', cut: 0, t: 0, flash: 0 };
+  setCv = (el) => { this.cv = el; };
+  press = (e) => { if (e.key && e.key !== ' ' && e.key !== 'Enter') return; if (e.key) e.preventDefault(); this.sim.hold = true; };
+  release = () => { this.sim.hold = false; };
+  pull = () => { this.sim.mode = 'pull'; this.sim.rpm = 1500; this.setState({ pulling: true, done: false }); };
+  componentDidMount() {
+    this.mq = matchMedia('(prefers-reduced-motion: reduce)');
+    let last = performance.now(), ui = 0;
+    const loop = (now) => {
+      this.raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      this.step(dt); this.paint(); this.hum();
+      if (now - ui > 90) { ui = now; const r = Math.round(this.sim.rpm / 10) * 10; if (r !== this.state.rpm) this.setState({ rpm: r }); }
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+  componentWillUnmount() { cancelAnimationFrame(this.raf); if (this.ac) this.ac.close(); }
+  step(dt) {
+    const m = this.sim, s = this.state; m.t += dt;
+    if (m.mode === 'pull') {
+      m.thr = 1; m.rpm += (s.lim - 1500) / 4.5 * dt;
+      if (m.rpm >= s.lim) { m.mode = 'free'; m.thr = 0; this.setState({ pulling: false, done: true, pulls: (s.pulls || 0) + 1 }); if (this.onPulled) this.onPulled(); }
+    } else {
+      m.thr += ((m.hold ? 1 : 0) - m.thr) * Math.min(1, dt * 14);
+      if (m.rpm >= s.lim) m.cut = 0.07;
+      m.cut -= dt;
+      const on = m.cut > 0 ? 0 : m.thr, still = this.mq.matches ? 0 : Math.sin(m.t * 5) * 14 + Math.sin(m.t * 12.7) * 9;
+      m.rpm += (on * 9000 * (0.45 + 0.55 * m.rpm / 6000) - (1 - on) * (m.rpm - 850 - still) * 2.2) * dt;
+    }
+    const spin = this.mq.matches && m.mode === 'free' && !m.hold && m.rpm < 1000 ? 0 : m.rpm / 60 * 360 / 20;
+    m.crank = (m.crank + spin * dt) % 720;
+  }
+  // Per-cylinder phase: 0-180 power, 180-360 exhaust, 360-540 intake, 540-720 compression.
+  phase(c) { const a = (((this.sim.crank - c.fire) % 720) + 720) % 720, q = a * Math.PI / 180, l = 3.2; return { a, q, y: (Math.cos(q) + Math.sqrt(l * l - Math.sin(q) ** 2) - l + 1) / 2, k: Math.floor(a / 180) % 4 }; }
+  paint() {
+    const c = this.cv; if (!c || !c.clientWidth) return;
+    const w = c.clientWidth, h = c.clientHeight, d = 2;
+    if (c.width !== w * d || c.height !== h * d) { c.width = w * d; c.height = h * d; }
+    const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); g.lineJoin = 'round'; g.lineCap = 'round';
+    this.draw(g, w, h, this.state);
+  }
+  // Placeholder sound: one looped 720-degree cycle with a pulse per cylinder in firing order, pitched by rpm.
+  toggleSound = () => {
+    if (this.state.sound) { this.setState({ sound: false }); if (this.vol) this.vol.gain.value = 0; return; }
+    try {
+      if (!this.ac) { this.ac = new (window.AudioContext || window.webkitAudioContext)(); this.vol = this.ac.createGain(); this.lp = this.ac.createBiquadFilter(); this.vol.gain.value = 0; this.lp.connect(this.vol); this.vol.connect(this.ac.destination); }
+      this.ac.resume(); this.setState({ sound: true });
+    } catch (e) { this.setState({ sound: false }); }
+  };
+  hum() {
+    const s = this.state, m = this.sim; if (!s.sound || !this.ac) return;
+    const key = s.layout + s.n + '|' + s.hdr;
+    if (key !== this.bufKey) {
+      this.bufKey = key; const sr = this.ac.sampleRate, N = Math.round(sr * 0.12), b = this.ac.createBuffer(1, N, sr), d = b.getChannelData(0), tau = 260 + s.hdr * 0.5;
+      this.cyls(s).forEach((c, i) => { const at = Math.round(c.fire / 720 * N), amp = 0.75 + ((i * 37) % 11) / 22 + (c.bank ? 0.12 : 0); for (let k = 0; k < tau * 5; k++) d[(at + k) % N] += amp * Math.exp(-k / tau) * (Math.sin(k / tau * 2.6) + (Math.random() - 0.5) * 0.35); });
+      let mean = 0, pk = 0; for (const v of d) mean += v / N; for (let i = 0; i < N; i++) { d[i] -= mean; pk = Math.max(pk, Math.abs(d[i])); } for (let i = 0; i < N; i++) d[i] /= pk;
+      if (this.src) this.src.stop(); this.src = this.ac.createBufferSource(); this.src.buffer = b; this.src.loop = true; this.src.connect(this.lp); this.src.start();
+    }
+    const t = this.ac.currentTime;
+    this.src.playbackRate.setTargetAtTime(m.rpm / 1000, t, 0.02);
+    this.lp.frequency.setTargetAtTime(350 + m.rpm * 0.25 + m.thr * 1800, t, 0.03);
+    this.vol.gain.setTargetAtTime(m.cut > 0 && m.rpm > 2000 ? 0.05 : 0.16 + m.thr * 0.22, t, 0.02);
+  }
+
+  P = { bore: ['Bore', 60, 110, 1, 'mm'], stroke: ['Stroke', 55, 110, 1, 'mm'], cr: ['Compression', 8, 14, 0.1, ':1'], cam: ['Cam profile', 0, 100, 1, '%'], hdr: ['Header length', 350, 1000, 10, 'mm'], ign: ['Ignition advance', -10, 12, 1, 'deg'], afr: ['Air to fuel', 10.5, 15, 0.1, ''], boost: ['Boost', 0, 1.5, 0.05, 'bar'], lim: ['Rev limit', 5000, 11000, 100, 'rpm'] };
+  MODES = { temp: ['Temperature', 'K', 300, 2550], pres: ['Pressure', 'bar', 0, 90], vel: ['Velocity', 'm/s', 0, 135], stress: ['Stress', 'MPa', 0, 360] };
+  BAND = ['#0018ff', '#0090ff', '#00e0ff', '#00f0a0', '#10e010', '#a8f000', '#ffee00', '#ff9000', '#ff1000'];
+  componentDidUpdate() { const e = this.logEl; if (e && this.seen !== this.state.log) { this.seen = this.state.log; e.scrollTop = e.scrollHeight; } }
+  snap(s) { const o = { layout: s.layout, n: s.n }; for (const k in this.P) o[k] = s[k]; return o; }
+  say(t, c, key) { this.setState((s) => { const l = s.log.slice(-80); if (key && l.length && l[l.length - 1].key === key) l.pop(); l.push({ t, c, key }); return { log: l }; }); }
+  put(k, raw) {
+    const [name, lo, hi, st] = this.P[k], v = parseFloat(raw);
+    this.setState((s) => { const d = { ...s.draft }; delete d[k]; return { draft: d }; });
+    if (!isFinite(v)) return this.say('  ' + name + ' needs a number.', '#a00000');
+    const q = +(Math.round(Math.max(lo, Math.min(hi, v)) / st) * st).toFixed(2);
+    if (q === this.state[k]) return;
+    this.setState({ [k]: q }); this.say('> ' + k.toUpperCase() + ',' + q, '', k);
+    if (v < lo || v > hi) this.say('  ' + name + ' runs from ' + lo + ' to ' + hi + '. Used ' + q + '.', '#a00000');
+  }
+  lay(l) { this.setLayout(l); this.say('> LAYOUT,' + { I: 'INLINE', V: 'V', F: 'FLAT' }[l], '', 'layout'); }
+  cyl(n) { const two = this.state.layout !== 'I'; n = Math.max(two ? 2 : 1, Math.min(12, Math.round(n) || 1)); if (two) n += n % 2; this.setState((s) => ({ n, view: s.view > n ? 0 : s.view })); this.say('> CYL,' + n, '', 'cyl'); }
+  mode(m) { this.setState({ mode: m }); this.say('> PLOT,' + m.toUpperCase(), '', 'plot'); }
+  solve = () => { if (this.state.pulling) return; this.say('> SOLVE'); this.say('     rpm   lb-ft      hp'); this.next = 2000; this.pull(); };
+  onPulled() {
+    const s = this.state, a = this.curve(s), hp = this.peak(a, 2), tq = this.peak(a, 1), k = a.find((p) => this.knock(s, p[0]) > 6);
+    this.setState({ prev: s.last, last: this.snap(s) });
+    this.say('  Done. ' + Math.round(hp[2]) + ' hp at ' + hp[0] + ', ' + Math.round(tq[1]) + ' lb-ft at ' + tq[0] + '.');
+    if (k) this.say('  Warning: knock from ' + k[0] + ' rpm. Pull timing or drop boost.', '#a00000');
+  }
+  run(text) {
+    const [c, a] = text.trim().toLowerCase().split(/[\s,=]+/); if (!c) return;
+    const lay = { i: 'I', inline: 'I', v: 'V', f: 'F', flat: 'F' };
+    if (this.P[c]) return this.put(c, a);
+    if (c === 'cyl') return isFinite(parseFloat(a)) ? this.cyl(+a) : this.say('  CYL needs a number, 1 to 12.', '#a00000');
+    if (c === 'layout' && lay[a]) return this.lay(lay[a]);
+    if (c === 'plot' && this.MODES[a]) return this.mode(a);
+    if (c === 'solve') return this.solve();
+    if (c === 'clear') return this.setState({ log: [] });
+    if (c === 'share') return this.say('  Build code: ' + this.code(this.state));
+    if (c === 'help') { this.say('> HELP'); this.say('  ' + Object.keys(this.P).map((k) => k.toUpperCase()).join(' ') + '  each take a value, like BORE,90'); return this.say('  CYL,8   LAYOUT,V   PLOT,TEMP PRES VEL or STRESS   SOLVE   SHARE   CLEAR'); }
+    this.say('> ' + text); this.say('  Not a command. HELP lists them.', '#a00000');
+  }
+  bar(s, a) { // cylinder pressure over the cycle
+    const q = a * Math.PI / 180, l = 3.2, y = (Math.cos(q) + Math.sqrt(l * l - Math.sin(q) ** 2) - l + 1) / 2, vc = 1 / (s.cr - 1), V = vc + 1 - y, p0 = 0.95 + s.boost, top = p0 * Math.pow((vc + 1) / vc, 1.3);
+    if (a < 180) { const f = Math.min(1, a / 16); return top * (1 + 1.9 * f * (1 - 0.0004 * s.ign * s.ign)) * Math.pow(vc / V, 1.28); }
+    if (a < 360) return 1.1 + 3 * Math.exp(-(a - 180) / 22); if (a < 540) return p0; return p0 * Math.pow((vc + 1) / V, 1.3);
+  }
+  field(s, part, x, y, p) { // demo result fields: x across the bore, y from bottom to top of the part
+    const m = s.mode, a = p.a, wob = Math.sin(x * 5 + a * 0.03) * Math.cos(y * 4 - a * 0.02), load = this.pNow / 90, rev = (this.sim.rpm / 8000) ** 2;
+    if (m === 'temp') {
+      if (part === 'gas') { let t; if (p.k === 0) { const r = Math.hypot(x, (1 - y) * p.h), f = r < a / 26 ? 1 : 0; t = (f ? 2500 - a * 6.2 : 760) + wob * 130; } else if (p.k === 1) t = 1350 - (a - 180) * 2.6 + wob * 150; else if (p.k === 2) t = 340 + wob * 60 + (1 - (a - 360) / 180) * 260 * (1 - y); else t = 380 + (a - 540) * 2.2 + wob * 60; return Math.max(305, t - 500 * Math.abs(x) ** 7 * (t > 900 ? 1 : 0.1)); }
+      if (part === 'piston') return 420 + 520 * y * y * (1 - 0.45 * x * x); if (part === 'liner') return 360 + 520 * y * y * (1 - Math.abs(x)); if (part === 'head') return 380 + 720 * (1 - y) ** 2 * (1 - 0.5 * x * x) + (50 + 90 * x) * (1 - Math.abs(y - 0.5)); return 345 + 60 * y;
+    }
+    if (m === 'pres') return part === 'gas' ? this.pNow * (1 + wob * 0.03) : null;
+    if (m === 'vel') return null;
+    if (part === 'gas') return null;
+    if (part === 'piston') return (330 * load + 90 * rev) * (0.35 + 0.65 * (1 - y) * Math.exp(-x * x * 3) + 0.25 * y) + 10; if (part === 'liner') return 260 * load * y * y * (1 - 0.5 * Math.abs(x)) + 12; if (part === 'head') return 300 * load * (1 - y) * (0.5 + 0.5 * Math.cos(x * 3)) + 12; if (part === 'rod') return (300 * load + 150 * rev) * (0.55 + 0.45 * Math.abs(y - 0.5) * 2) + 12; return (200 * load + 120 * rev) * (0.3 + 0.7 * y) + 10;
+  }
+  draw(g, w, h, s) {
+    const M = this.MODES[s.mode], [, unit, lo] = M, pk = this.bar(s, 16), hi = s.mode === 'pres' ? Math.ceil(pk / 9) * 9 : s.mode === 'stress' ? Math.ceil((pk * 3.1 + 60) / 45) * 45 : M[3];
+    const lev = s.mode === 'temp' ? [300, 380, 460, 560, 700, 900, 1200, 1600, 2100, 2550] : Array.from({ length: 10 }, (_, i) => lo + (hi - lo) * i / 9), col = (v) => { if (v == null) return '#38424c'; let i = 0; while (i < 8 && v >= lev[i + 1]) i++; return this.BAND[i]; };
+    let cs = this.cyls(s); const one = s.view > 0 && s.view <= s.n; if (one) cs = [{ ...cs[s.view - 1], bank: 0, slot: 0 }];
+    const two = !one && s.layout !== 'I', slots = one ? 1 : two ? s.n / 2 : s.n, R = 0.35 + 0.65 * s.bore / 86, thr = 0.95 * s.stroke / 86, L = 3, clear = Math.max(0.16, 2 * thr / (s.cr - 1)), up = thr + L + 0.5 + clear + 0.35 + 0.75, down = two ? up : thr + 0.75;
+    const padL = 118, availW = w - padL - 14, availH = h - 74, k = Math.min(availW / (slots * (2 * R + 0.95)), availH / (up + down)), pitch = k * (2 * R + 0.95), cy = 46 + up * k + (availH - (up + down) * k) / 2, x0 = padL + availW / 2 - pitch * (slots - 1) / 2;
+    const fine = one ? 2 : s.n > 6 ? 0 : 1;
+    let mn = [1e9], mx = [-1e9];
+    const patch = (T, part, nx, ny, map, p) => { // structured quads, flat colour per element
+      const X = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) X.push(T(map(i / nx * 2 - 1, j / ny)));
+      const at = (i, j) => X[j * (nx + 1) + i];
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const v = this.field(s, part, (i + 0.5) / nx * 2 - 1, (j + 0.5) / ny, p); if (v != null) { if (v < mn[0]) mn = [v]; if (v > mx[0]) mx = [v]; } const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(c[0], c[1]); g.lineTo(d[0], d[1]); g.closePath(); g.fillStyle = col(v); g.fill(); g.strokeStyle = s.mesh ? (v == null ? '#8fa0ae' : 'rgba(0,0,0,.6)') : col(v); g.lineWidth = s.mesh ? 0.6 : 0.8; g.stroke(); }
+      if (!s.mesh) { g.strokeStyle = '#000'; g.lineWidth = 1; g.beginPath(); for (let i = 0; i <= nx; i++) g.lineTo(...at(i, 0)); for (let j = 1; j <= ny; j++) g.lineTo(...at(nx, j)); for (let i = nx - 1; i >= 0; i--) g.lineTo(...at(i, ny)); for (let j = ny - 1; j >= 0; j--) g.lineTo(...at(0, j)); g.stroke(); }
+    };
+    const N = (a) => [Math.max(2, a >> 1), a, Math.round(a * 1.7)][fine];
+    for (const c of cs) {
+      const p = this.phase(c), ox = x0 + c.slot * pitch, f = c.bank ? -1 : 1, T = ([x, y]) => [ox + x * k, cy - y * k * f]; this.pNow = this.bar(s, p.a);
+      const px = Math.sin(p.q) * thr, py = Math.cos(p.q) * thr, wy = py + Math.sqrt(L * L - px * px), crown = wy + 0.5, deck = thr + L + 0.5 + clear * 0.4, roof = (x) => deck + (1 - Math.abs(x)) * clear * 1.2 + 0.05, low = L - thr * 0.35; p.h = deck - crown + clear;
+      patch(T, 'liner', 2, N(12), (x, y) => [-R - 0.13 + x * 0.13, low + y * (deck - low)], p); patch(T, 'liner', 2, N(12), (x, y) => [R + 0.13 + x * 0.13, low + y * (deck - low)], p);
+      patch(T, 'head', N(10), N(4), (x, y) => { const b = Math.abs(x) * (R + 0.26) < R ? roof(x * (R + 0.26) / R) : deck; return [x * (R + 0.26), b + y * (deck + 0.75 + clear - b)]; }, p);
+      patch(T, 'gas', N(10), N(8), (x, y) => [x * R, crown + y * (roof(x) - crown)], p);
+      patch(T, 'crank', N(6), N(6), (x, y) => { const u = x * (0.26 + (1 - y) * 0.5), b = -1.25 * thr * Math.sqrt(1 - x * x * 0.55), t = b + y * (1.3 * thr - b); const cs_ = Math.cos(p.q), sn = Math.sin(p.q); return [t * sn + u * cs_, t * cs_ - u * sn]; }, p);
+      const an = Math.atan2(px, wy - py), ca = Math.cos(an), sa = Math.sin(an); patch(T, 'rod', 2, N(10), (x, y) => { const u = x * (0.15 + 0.15 * Math.abs(2 * y - 1) ** 5), t = y * L; return [px - t * sa + u * ca, py + t * ca + u * sa]; }, p);
+      patch(T, 'piston', N(10), N(4), (x, y) => [x * R * 0.98, wy - 0.42 + y * 0.92], p);
+      if (s.mode === 'vel') { // arrows through the open valve
+        const open = p.k === 2 ? Math.sin((p.a - 360) * Math.PI / 180) : p.k === 1 ? Math.sin((p.a - 180) * Math.PI / 180) : 0.12, side = p.k === 1 ? 1 : -1, nx = N(8), ny = N(7), sp = 40 + 90 * Math.min(1, this.sim.rpm / 7000);
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = (i + 0.5) / nx * 2 - 1, y = (j + 0.5) / ny, rx = x - side * 0.5, ry = 1.05 - y, r = Math.hypot(rx, ry), sw = Math.sin(p.a * 0.02 + y * 3) * 0.5; let ux = rx / r * -(p.k === 1 ? 1 : -1) + sw * ry, uy = ry / r * (p.k === 1 ? 1 : -1) - sw * rx; const v = sp * open * Math.min(1, 0.42 / (r + 0.12)) * 1.15, n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n; if (v < mn[0]) mn = [v]; if (v > mx[0]) mx = [v];
+          const q = T([x * R * 0.92, crown + y * (roof(x) - crown)]), len = (0.14 + 0.3 * v / 135) * k * (one ? 0.7 : 1), ex = q[0] + ux * len, ey = q[1] - uy * len * f, b = Math.atan2(ey - q[1], ex - q[0]); g.strokeStyle = col(v); g.lineWidth = 1.4; g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(ex, ey); g.lineTo(ex - Math.cos(b - 0.5) * len * 0.35, ey - Math.sin(b - 0.5) * len * 0.35); g.moveTo(ex, ey); g.lineTo(ex - Math.cos(b + 0.5) * len * 0.35, ey - Math.sin(b + 0.5) * len * 0.35); g.stroke(); }
+      }
+      g.fillStyle = '#fff'; g.font = '13px Arial,Helvetica,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const lb = T([0, deck + 0.75 + clear]); g.fillText(c.num, lb[0], lb[1] - 11 * f);
+    }
+    // legend
+    g.textAlign = 'left'; g.font = '14px Arial,Helvetica,sans-serif'; g.fillStyle = '#fff'; g.fillText(M[0] + ', ' + unit, 12, 18); g.font = '13px Arial,Helvetica,sans-serif';
+    const num = (v) => hi - lo > 1000 ? Math.round(v / 10) * 10 : Math.round(v); g.fillText(w > 560 && mx[0] > -1e8 ? 'min ' + num(mn[0]) + '   max ' + num(mx[0]) : '', 168, 18);
+    const bh = 24, ly = 44; this.BAND.slice().reverse().forEach((c, i) => { g.fillStyle = c; g.fillRect(12, ly + i * bh, 22, bh); g.fillStyle = '#fff'; g.fillText(num(lev[9 - i]), 42, ly + i * bh); }); g.fillText(num(lo), 42, ly + 9 * bh);
+    g.textAlign = 'right'; g.fillText(this.sim.rpm.toFixed(0) + (w > 560 ? ' rpm, shown at 1/20 speed' : ' rpm'), w - 12, 18); g.fillText((two && s.layout === 'V' ? 'V banks unfolded. ' : '') + 'Demo fields, not solved', w - 12, h - 14);
+    // axis triad
+    const ax = 30, ay = h - 30; [['X', 30, 0, '#ff4040'], ['Y', 0, -30, '#30e030'], ['Z', -13, 12, '#50a0ff']].forEach(([n, dx, dy, c]) => { g.strokeStyle = g.fillStyle = c; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + dx, ay + dy); g.stroke(); g.textAlign = 'center'; g.fillText(n, ax + dx * 1.32, ay + dy * 1.32); });
+    this.drawTrace(s, hi); this.logPull(s);
+  }
+  logPull(s) { const m = this.sim; if (m.mode !== 'pull' || !this.next || m.rpm < this.next) return; const r = this.next; this.next += 1000; const t = this.torque(s, r), pad = (v) => String(Math.round(v)).padStart(8); this.say(pad(r) + pad(t) + pad(t * r / 5252)); }
+  drawTrace(s) {
+    const c = this.trace; if (!c || !c.clientWidth) return; const w = c.clientWidth, h = c.clientHeight; if (c.width !== w * 2 || c.height !== h * 2) { c.width = w * 2; c.height = h * 2; }
+    const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, w, h); const top = Math.ceil(this.bar(s, 16) / 20) * 20, X = (a) => 38 + a / 720 * (w - 50), Y = (v) => h - 26 - v / top * (h - 40);
+    g.font = '13px Arial,Helvetica,sans-serif'; g.fillStyle = '#000'; g.textBaseline = 'middle'; g.lineWidth = 1; const st = top > 120 ? 40 : 20;
+    for (let v = 0; v <= top; v += st) { g.textAlign = 'right'; g.fillText(v, 33, Y(v)); g.strokeStyle = '#a9b0b6'; g.setLineDash([1, 3]); g.beginPath(); g.moveTo(38, Y(v)); g.lineTo(w - 12, Y(v)); g.stroke(); } g.setLineDash([]);
+    g.textAlign = 'center'; for (const a of [0, 180, 360, 540, 720]) g.fillText(a, Math.min(w - 16, X(a)), h - 12); g.strokeStyle = '#000'; g.beginPath(); g.moveTo(38, 12); g.lineTo(38, h - 26); g.lineTo(w - 12, h - 26); g.stroke();
+    const pick = s.view || 1; this.cyls(s).slice().sort((a, b) => (a.num === pick) - (b.num === pick)).forEach((cy) => { const on = cy.num === pick; g.strokeStyle = on ? '#a00000' : '#7f8b96'; g.lineWidth = on ? 2 : 1; g.beginPath(); for (let a = 0; a <= 720; a += 4) g.lineTo(X(a), Y(this.bar(s, ((a - cy.fire) % 720 + 720) % 720))); g.stroke(); });
+    const x = X(this.sim.crank); g.strokeStyle = '#000'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 12); g.lineTo(x, h - 26); g.stroke();
+  }
+  renderVals() {
+    const s = this.state, A = s.pulling ? this.snap(s) : s.last, B = s.pulling ? s.last : s.prev, ch = this.chart(A, B, 352, 220, 38, s.pulling ? s.rpm : 0), stale = JSON.stringify(this.snap(s)) !== JSON.stringify(s.last), diff = (a, b) => (a >= b ? '+' : '−') + Math.abs(Math.round(a) - Math.round(b));
+    const TREE = { block: ['Block', this.name(s), ['cyl', 'bore', 'stroke']], piston: ['Piston', s.cr + ':1', ['cr']], cams: ['Cams', s.cam + '%', ['cam']], headers: ['Headers', s.hdr + ' mm', ['hdr']], turbo: ['Turbo', s.boost ? s.boost + ' bar' : 'none', ['boost']], ecu: ['Engine computer', s.lim + ' rpm', ['ign', 'afr', 'lim']] };
+    const NOTE = { block: 'Bigger bore or stroke moves more air.', piston: 'Squeezing harder makes more power, until it knocks.', cams: '0 is a street cam and 100 is a race cam.', headers: 'Long helps the middle of the revs, short helps the top.', turbo: 'Needs revs to wake up, and less timing.', ecu: 'More advance makes power until it knocks. About 12.8 fuel is best.' };
+    const field = (k) => {
+      const c = k === 'cyl', [label, lo, hi, st, un] = c ? ['Cylinders', s.layout === 'I' ? 1 : 2, 12, s.layout === 'I' ? 1 : 2, ''] : this.P[k], val = c ? s.n : s[k], go = (v) => c ? this.cyl(v) : this.put(k, v), dr = s.draft[k], commit = () => { if (this.state.draft[k] === undefined) return; const v = this.state.draft[k]; this.setState((o) => { const d = { ...o.draft }; delete d[k]; return { draft: d }; }); if (!c || isFinite(parseFloat(v))) go(c ? +parseFloat(v) : v); };
+      return { id: 'f-' + k, label, range: lo + ' to ' + hi + (un ? ' ' + un : ''), v: dr === undefined ? String(val) : dr, type: (e) => { const v = e.target.value; this.setState((o) => ({ draft: { ...o.draft, [k]: v } })); }, commit, key: (e) => { if (e.key === 'Enter') commit(); }, inc: () => val < hi && go(+(val + st).toFixed(2)), dec: () => val > lo && go(+(val - st).toFixed(2)), up: 'Raise ' + label.toLowerCase(), down: 'Lower ' + label.toLowerCase() };
+    };
+    const menu = (name, items) => ({ name, open: s.menu === name, toggle: () => this.setState({ menu: s.menu === name ? '' : name }), items: items.map(([n, f]) => ({ name: n, run: () => { this.setState({ menu: '' }); f(); } })) });
+    const build = (o) => () => { this.setState({ ...o, view: 0, draft: {} }); this.say('> Loaded ' + this.name(o) + ', ' + this.disp({ ...s, ...o }).toFixed(1) + ' L'); }, step = (d) => () => this.setState((o) => ({ view: (o.view + d + o.n + 1) % (o.n + 1) }));
+    return {
+      setCv: this.setCv, setTrace: this.setTrace, setLog: this.setLog, press: this.press, release: this.release, solve: this.solve, toggleSound: this.toggleSound, sound: s.sound, soundText: s.sound ? 'Sound on' : 'Sound off',
+      title: this.disp(s).toFixed(1) + ' L ' + this.name(s) + ', ' + s.bore + ' × ' + s.stroke + ' mm', status: s.pulling ? 'Solving, ' + s.rpm + ' rpm' : stale ? 'Model changed. Press Solve.' : 'Solved', menuKey: (e) => { if (e.key === 'Escape') this.setState({ menu: '' }); },
+      menus: [menu('File', [['Show share code', () => this.run('share')], ['Clear session', () => this.run('clear')]]), menu('Example engines', [['Single, 0.5 L', build({ layout: 'I', n: 1, bore: 86, stroke: 86 })], ['Inline-6, 3.0 L', build({ layout: 'I', n: 6, bore: 86, stroke: 86 })], ['Flat-4, 2.5 L', build({ layout: 'F', n: 4, bore: 100, stroke: 79 })], ['V8, 5.0 L', build({ layout: 'V', n: 8, bore: 92, stroke: 93 })], ['V12, 6.0 L', build({ layout: 'V', n: 12, bore: 89, stroke: 80 })]]), menu('Help', [['List commands', () => this.run('help')]])],
+      tree: Object.keys(TREE).map((k) => ({ name: TREE[k][0], val: TREE[k][1], on: s.sel === k, pick: () => this.setState({ sel: k }) })), formName: TREE[s.sel][0], formNote: NOTE[s.sel], isBlock: s.sel === 'block', fields: TREE[s.sel][2].map(field),
+      layouts: [['I', 'Inline'], ['V', 'V'], ['F', 'Flat']].map(([k, name]) => ({ name, on: s.layout === k, pick: () => this.lay(k) })),
+      modes: Object.keys(this.MODES).map((k) => ({ name: this.MODES[k][0], on: s.mode === k, pick: () => this.mode(k) })), mesh: s.mesh, toggleMesh: () => this.setState({ mesh: !s.mesh }), viewName: s.view ? 'Cylinder ' + s.view : 'All cylinders', prevCyl: step(-1), nextCyl: step(1),
+      ch, hp: Math.round(ch.ph[2]), dhp: diff(ch.ph[2], ch.oph[2]), tq: Math.round(ch.pt[1]), dtq: diff(ch.pt[1], ch.opt[1]),
+      log: s.log.map((l) => ({ t: l.t, c: l.c || '#000000' })), cmd: s.cmd, typeCmd: (e) => this.setState({ cmd: e.target.value }), runKey: (e) => { if (e.key === 'Enter') { const t = this.state.cmd; this.setState({ cmd: '' }); this.run(t); } },
+    };
+  }
+}
+</script>
+</body>
+</html>
