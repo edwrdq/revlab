@@ -1,6 +1,7 @@
 // A small WebDriver client for the real app, on WebKitWebDriver. No packages needed.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -15,13 +16,33 @@ export const checkTrue = (n, ok) => line(!!ok, n, `measured ${ok ? 'yes' : 'no'}
 export const note = (s) => console.log('        ' + s);
 export const finish = () => process.exit(failed || !passed ? 1 : 0);
 
+// The window opens on a hidden screen of its own where KDE's compositor is installed, so nobody loses the use of their
+// desktop. REVLAB_SHOW=1 opens it on the real screen. The compositor gets its own settings folder and message bus, so it
+// can't touch those of the running desktop.
+async function hiddenScreen() {
+  if (process.env.REVLAB_SHOW || !process.env.XDG_RUNTIME_DIR) return null;
+  const socket = `revlab-test-${process.pid}`, home = mkdtempSync(tmpdir() + '/revlab-kwin-');
+  const p = spawn('dbus-run-session', ['--', 'kwin_wayland', '--virtual', '--width', '1280', '--height', '900', '--socket', socket, '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'],
+    { stdio: 'ignore', detached: true, env: { ...process.env, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, XDG_DATA_HOME: home, WAYLAND_DISPLAY: '', DISPLAY: '' } });
+  let gone = false;
+  p.on('error', () => { gone = true; }); p.on('exit', () => { gone = true; });
+  const stop = () => { if (!gone) { try { process.kill(-p.pid); } catch { /* already gone */ } gone = true; } rmSync(home, { recursive: true, force: true }); };
+  process.on('exit', stop);
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1));
+  for (let i = 0; i < 100 && !gone; i++) { if (existsSync(`${process.env.XDG_RUNTIME_DIR}/${socket}`)) { await sleep(300); return socket; } await sleep(100); }
+  stop();
+  return null;
+}
+
 export class App {
   static async start() {
     if (!existsSync(appPath)) throw new Error(`no app at ${appPath}`);
     const a = new App();
+    const screen = await hiddenScreen();
+    note(screen ? 'window on a hidden screen (REVLAB_SHOW=1 shows it)' : 'window on the desktop');
     const port = 4600 + Math.floor(Math.random() * 1000);
     a.base = `http://127.0.0.1:${port}`;
-    a.proc = spawn('WebKitWebDriver', [`--port=${port}`], { stdio: 'ignore', env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true' } });
+    a.proc = spawn('WebKitWebDriver', [`--port=${port}`], { stdio: 'ignore', env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true', ...(screen ? { WAYLAND_DISPLAY: screen, DISPLAY: '', GDK_BACKEND: 'wayland' } : {}) } });
     a.proc.on('error', (e) => { console.log(`  FAIL  WebKitWebDriver did not start: ${e.message}`); process.exit(1); });
     for (let i = 0; ; i++) {
       try { await fetch(a.base + '/status'); break; } catch { if (i > 100) throw new Error('WebKitWebDriver does not answer'); await sleep(50); }

@@ -36,3 +36,4 @@
 - **The window's picture is plain on purpose**: cylinders side by side with gas coloured by temperature. The real renderer is part 2.
 - **Sound threads** ask for real-time priority and stay on the fast cores of mixed processors. Without that the 10-minute test had 13 and 32 underruns: the scheduler put the thread on a slow core now and then, where 2 ms of sound took up to 9 ms.
 - **Buffers:** the device takes 10 ms at a time from a ring of 35 ms. 20 ms from 25 has the same latency but only stands a pause of about 12 ms.
+- **Window tests run on a hidden screen**, a private `kwin_wayland --virtual` with its own settings folder and message bus, so the desktop stays free. Without KWin, or with `REVLAB_SHOW=1`, the window opens on the desktop. It is the same window drawn by a real compositor, but not by a monitor. The 10-minute test also passed on the desktop, with 0 underruns and 60 fps.
