@@ -1,0 +1,1 @@
+{ "id": "v8", "name": "Cross-plane V8 5.0 L", "layout": "v", "cylinders": 8, "bore_mm": 92.2, "stroke_mm": 92.7, "cam_percent": 50, "header_mm": 550, "compression": 11, "redline_rpm": 7000, "limit_rpm": 7300 }

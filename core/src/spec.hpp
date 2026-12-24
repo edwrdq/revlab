@@ -1,0 +1,55 @@
+// What an engine is made of. Files give what is known; the rest follows from bore, stroke and layout.
+#pragma once
+#include <string>
+#include <vector>
+#include "json.hpp"
+
+namespace rl {
+enum class Layout { Inline, V, Flat };
+
+struct Lobe { double duration_deg = 240, lift_mm = 9, centre_deg = 110; };  // crank degrees from first to last movement; centre after (intake) or before (exhaust) top centre
+struct CamSet { Lobe intake, exhaust; };
+
+struct EngineSpec {
+  std::string id, name;
+  Layout layout = Layout::Inline;
+  int cylinders = 4;
+  double bore_mm = 86, stroke_mm = 86, rod_mm = 0, pin_offset_mm = 0, compression = 11, valve_angle_deg = 0;
+  double bank_angle_deg = 0;
+  // crank: one entry per cylinder. A cylinder is at top centre when its pin points along its bore.
+  std::vector<int> bank;          // 0 or 1
+  std::vector<double> pin_deg;    // pin angle on the crank
+  std::vector<int> firing_order;  // cylinder numbers from 1
+  std::vector<double> bank_deg;   // direction of each bank
+  // valves
+  int intake_valves = 2, exhaust_valves = 2;
+  double intake_valve_mm = 0, exhaust_valve_mm = 0;
+  CamSet low, high;
+  double crossover_rpm = 0;       // 0: only the low set is used
+  std::vector<std::pair<double, double>> phasing;  // rpm, intake cam advance in degrees
+  double cam_percent = 58;
+  // intake
+  double runner_mm = 0, runner_d0_mm = 0, runner_d1_mm = 0, plenum_L = 0, throttle_mm = 0, duct_mm = 0, duct_d_mm = 0, duct_loss = 1.0;
+  // exhaust
+  double header_mm = 620, header_d0_mm = 0, header_d1_mm = 0, collector_L = 0;
+  std::vector<std::vector<int>> header_pairs;  // 4-2-1: groups that join first, cylinder numbers from 1
+  double secondary_mm = 0, secondary_d_mm = 0;
+  double pipe_mm = 0, pipe_d_mm = 0, pipe_loss = 2.5;  // collector to muffler, catalyst included as loss
+  double muffler_L = 0, muffler_pipe_mm = 0, tail_mm = 0, tail_d_mm = 0;
+  int exhausts = 1;               // 2: each bank has its own system
+  // running
+  double octane = 95, afr = 12.8, idle_rpm = 850, redline_rpm = 8000, limit_rpm = 8400;
+  double inertia_kg_m2 = 0, recip_kg = 0;
+
+  double displacement_m3() const;
+  std::vector<double> firing_angles_deg() const;  // crank angle at which each cylinder fires, cylinder 1 at 0. Throws if the crank can't do the order.
+  std::vector<double> firing_intervals_deg() const;
+  std::string title() const;
+
+  // Everything from a handful of numbers.
+  static EngineSpec make(Layout l, int cylinders, double bore_mm, double stroke_mm, double cam_percent, double header_mm);
+  static EngineSpec from_json(const Json& j);
+  static EngineSpec load(const std::string& path);
+};
+CamSet blend_cam(double percent, double intake_valve_mm, double exhaust_valve_mm);
+}  // namespace rl

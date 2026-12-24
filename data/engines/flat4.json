@@ -1,0 +1,1 @@
+{ "id": "flat4", "name": "Flat-4 2.5 L", "layout": "flat", "cylinders": 4, "bore_mm": 99.5, "stroke_mm": 79, "cam_percent": 40, "header_mm": 500, "compression": 10, "redline_rpm": 6500, "limit_rpm": 6800 }

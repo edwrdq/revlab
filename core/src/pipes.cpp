@@ -105,6 +105,11 @@ void PipeNet::inject(int pipe, int cell, double kg, double J, double burned) {
   const size_t c = idx(pipe, cell);
   rho_[c] += (kg + burned) * iV_[c]; rf_[c] += kg * iV_[c]; rb_[c] += burned * iV_[c]; E_[c] += J * iV_[c];
 }
+void PipeNet::set_wall(int pipe, double K) {
+  Pipe& p = pipes[size_t(pipe)];
+  p.wall_K = K;
+  for (int i = 0; i < p.n; i++) Tw_[size_t(p.first + i)] = K;
+}
 double PipeNet::mass() const { double s = 0; for (auto& p : pipes) for (int i = 0; i < p.n; i++) s += rho_[size_t(p.first + i)] / iV_[size_t(p.first + i)]; return s; }
 double PipeNet::energy() const { double s = 0; for (auto& p : pipes) for (int i = 0; i < p.n; i++) s += E_[size_t(p.first + i)] / iV_[size_t(p.first + i)]; return s; }
 

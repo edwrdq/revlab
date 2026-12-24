@@ -1,0 +1,1 @@
+{ "id": "inline6", "name": "Inline-6 3.0 L", "layout": "inline", "cylinders": 6, "bore_mm": 84, "stroke_mm": 90, "cam_percent": 50, "header_mm": 550, "compression": 10.5, "redline_rpm": 7000, "limit_rpm": 7400 }

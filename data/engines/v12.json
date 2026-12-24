@@ -1,0 +1,1 @@
+{ "id": "v12", "name": "V12 6.0 L", "layout": "v", "cylinders": 12, "bore_mm": 89, "stroke_mm": 80.4, "cam_percent": 60, "header_mm": 600, "compression": 11, "redline_rpm": 8200, "limit_rpm": 8600 }

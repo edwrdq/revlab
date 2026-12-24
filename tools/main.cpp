@@ -4,11 +4,15 @@
 #include <cstring>
 #include <string>
 #include "app.hpp"
+#include "engine.hpp"
 #include "tables.hpp"
+#include <chrono>
+#include <vector>
 
 static int usage() {
   fprintf(stderr, "usage: revlab-tool <command>\n"
                   "  calc <x>                  the self test number\n"
+                  "  sweep <engine.json> [from to step]   full-load power and torque\n"
                   "  tables [out.bin]          solve the chemistry tables again\n"
                   "  frame <out.ppm> [w h]     write a viewport image\n");
   return 2;
@@ -18,6 +22,20 @@ int main(int argc, char** argv) {
   const std::string c = argv[1];
   try {
     if (c == "calc" && argc > 2) { printf("%.17g\n", rl::self_test_value(atof(argv[2]))); return 0; }
+    if (c == "sweep" && argc > 2) {  // sweep <engine.json> [from to step]
+      const rl::EngineSpec s = rl::EngineSpec::load(argv[2]);
+      auto t = std::make_shared<rl::Tables>(rl::Tables::load(std::string(REVLAB_ROOT) + "/data/tables.bin"));
+      const double a = argc > 5 ? atof(argv[3]) : 1500, b = argc > 5 ? atof(argv[4]) : s.limit_rpm, d = argc > 5 ? atof(argv[5]) : 500;
+      std::vector<double> rpm;
+      for (double x = a; x <= b + 1; x += d) rpm.push_back(x);
+      const auto t0 = std::chrono::steady_clock::now();
+      const auto r = rl::sweep(s, t, rl::Calibration(), rpm, 4);
+      printf("%s\n%s\n", s.name.c_str(), s.title().c_str());
+      printf("  rpm  lb-ft     hp    VE  IMEP  PMEP  FMEP  pmax spark   mbt kn  CA50  burn resid  Texh   BTE  Pcol  Tivc  Pivc  U/Sp uv/Sp us/Sp    NO cyc\n");
+      for (auto& e : r) printf("%5.0f %6.1f %6.1f %5.3f %5.2f %5.2f %5.2f %5.1f %5.1f %5.1f %2s %5.1f %5.1f %5.3f %5.0f %5.3f %5.3f %5.0f %5.2f %5.2f %5.2f %5.2f %5.0f %3d\n", e.rpm, e.torque_Nm / 1.355818, e.power_W / 745.7, e.ve, e.imep_Pa / 1e5, e.pmep_Pa / 1e5, e.fmep_Pa / 1e5, e.p_max_Pa / 1e5, e.spark_deg, e.mbt_deg, e.knock_limited ? "KL" : "", e.th_50_deg, e.burn_deg, e.residual, e.T_exhaust_K, e.bte, e.p_collector_Pa / 1e5, e.T_ivc, e.p_ivc / 1e5, e.K_speed, e.u_ivc, e.u_prime / (2 * s.stroke_mm * 1e-3 * e.rpm / 60), e.NO_ppm, e.cycles);
+      printf("%.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+      return 0;
+    }
     if (c == "tables") {
       const std::string root = REVLAB_ROOT;
       rl::Tables t;

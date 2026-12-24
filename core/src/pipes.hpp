@@ -70,6 +70,7 @@ class PipeNet {
   double area(int pipe, double face) const;  // face counts from 0 to n
   int cells() const { return total_; }
   // Adds fuel to one cell: mass and the energy it brings (liquid fuel brings less than vapour).
+  void set_wall(int pipe, double wall_K);
   void inject(int pipe, int cell, double kg, double energy_J, double burned_kg = 0);
   int cell_index(int pipe, int i) const { return pipes[size_t(pipe)].first + i; }
 

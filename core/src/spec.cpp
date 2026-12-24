@@ -1,0 +1,185 @@
+#include "spec.hpp"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include "cylinder.hpp"
+
+namespace rl {
+double EngineSpec::displacement_m3() const { return kPi / 4 * bore_mm * bore_mm * stroke_mm * 1e-9 * cylinders; }
+
+static double wrap(double x, double m) { x = std::fmod(x, m); if (x < 0) x += m; return x > m - 1e-9 ? 0 : x; }
+
+std::vector<double> EngineSpec::firing_angles_deg() const {
+  // cylinder i is at top centre when crank angle + pin angle = bank direction
+  std::vector<double> at(size_t(cylinders), 0);
+  auto tdc = [&](int i) { return wrap(bank_deg[size_t(bank[size_t(i)])] - pin_deg[size_t(i)], 360); };
+  if (int(firing_order.size()) != cylinders) throw std::runtime_error("firing order has the wrong length");
+  double last = tdc(firing_order[0] - 1), first = last;
+  at[size_t(firing_order[0] - 1)] = last;
+  for (size_t k = 1; k < firing_order.size(); k++) {
+    const int c = firing_order[k] - 1;
+    if (c < 0 || c >= cylinders) throw std::runtime_error("firing order names a cylinder that isn't there");
+    double t = tdc(c);
+    while (t < last + 1e-6) t += 360;  // the next time this piston is at the top
+    at[size_t(c)] = last = t;
+  }
+  if (last - first >= 720 - 1e-6) throw std::runtime_error("this crank cannot fire in that order");
+  const double one = at[0];
+  for (double& a : at) a = wrap(a - one, 720);
+  return at;
+}
+std::vector<double> EngineSpec::firing_intervals_deg() const {
+  const auto a = firing_angles_deg();
+  std::vector<double> d;
+  for (size_t k = 0; k < firing_order.size(); k++) {
+    const double x = a[size_t(firing_order[k] - 1)], y = a[size_t(firing_order[(k + 1) % firing_order.size()] - 1)];
+    d.push_back(cylinders == 1 ? 720 : wrap(y - x, 720));
+  }
+  return d;
+}
+std::string EngineSpec::title() const {
+  static const char* l[] = {"Inline-", "V", "Flat-"};
+  char b[96];
+  snprintf(b, sizeof b, "%.1f L %s, %g \u00d7 %g mm", displacement_m3() * 1000, cylinders == 1 ? "single" : (l[int(layout)] + std::to_string(cylinders)).c_str(), bore_mm, stroke_mm);
+  return b;
+}
+
+CamSet blend_cam(double pct, double di, double de) {
+  // 0 is a mild street cam, 100 a race cam. See DECISIONS.md.
+  const double t = std::clamp(pct, 0.0, 100.0) / 100;
+  CamSet c;
+  c.intake = {225 + 75 * t, di * (0.24 + 0.12 * t), 114 - 10 * t};
+  c.exhaust = {225 + 72 * t, de * (0.25 + 0.12 * t), 116 - 10 * t};
+  return c;
+}
+
+namespace {
+// Firing orders in common use. Cylinders are numbered along the crank for inline engines, bank by bank for V
+// engines, and in opposed pairs (1 and 2 face each other) for flat ones.
+std::vector<int> inline_order(int n) {
+  switch (n) {
+    case 1: return {1};
+    case 2: return {1, 2};
+    case 3: return {1, 3, 2};
+    case 4: return {1, 3, 4, 2};
+    case 5: return {1, 2, 4, 5, 3};
+    case 6: return {1, 5, 3, 6, 2, 4};
+    case 8: return {1, 6, 2, 5, 8, 3, 7, 4};
+    default: break;
+  }
+  // others: every second cylinder, then the rest; even ones mirror so that pairs move together
+  std::vector<int> o;
+  if (n % 2) { for (int i = 1; i <= n; i += 2) o.push_back(i); for (int i = 2; i <= n; i += 2) o.push_back(i); return o; }
+  std::vector<int> half;
+  for (int i = 1; i <= n / 2; i += 2) half.push_back(i);
+  for (int i = n / 2 - (n / 2) % 2; i >= 2; i -= 2) half.push_back(i);
+  o = half;
+  for (int h : half) o.push_back(n + 1 - h);
+  return o;
+}
+}  // namespace
+
+EngineSpec EngineSpec::make(Layout l, int n, double bore, double stroke, double cam, double header) {
+  if (n < 1 || n > 12) throw std::runtime_error("cylinders must be 1 to 12");
+  if (l != Layout::Inline && n % 2) throw std::runtime_error("V and flat engines need an even number of cylinders");
+  EngineSpec s;
+  s.layout = l; s.cylinders = n; s.bore_mm = bore; s.stroke_mm = stroke; s.header_mm = header;
+  s.bank.assign(size_t(n), 0); s.pin_deg.assign(size_t(n), 0);
+  const double even = 720.0 / n;
+  auto even_pins = [&] {  // the crank that fires this order at even intervals
+    for (size_t k = 0; k < size_t(n); k++) { const size_t c = size_t(s.firing_order[k] - 1); s.pin_deg[c] = wrap(s.bank_deg[size_t(s.bank[c])] - even * double(k), 360); }
+  };
+  if (l == Layout::Inline) {
+    s.bank_deg = {0};
+    s.firing_order = inline_order(n);
+    even_pins();
+  } else if (l == Layout::Flat) {
+    s.bank_angle_deg = 180; s.bank_deg = {-90, 90};
+    for (int i = 0; i < n; i++) s.bank[size_t(i)] = i % 2;
+    // half the engine fires in the first turn, changing sides, and each opposite piston one turn later
+    const int h = n / 2;
+    for (int k = 0; k < h; k++) { const int pair = h == 2 ? k : (k * (h % 2 ? 2 : 1)) % h; s.firing_order.push_back(2 * pair + 1 + (h > 2 && k % 2 ? 1 : 0)); }
+    for (int k = 0; k < h; k++) { const int c = s.firing_order[size_t(k)]; s.firing_order.push_back(c % 2 ? c + 1 : c - 1); }
+    even_pins();
+  } else {
+    s.bank_angle_deg = n == 6 || n == 12 ? 60 : n == 10 ? 72 : 90;
+    s.bank_deg = {-s.bank_angle_deg / 2, s.bank_angle_deg / 2};
+    for (int i = 0; i < n; i++) s.bank[size_t(i)] = i >= n / 2;
+    auto shared = [&](std::vector<double> throws) { for (int i = 0; i < n; i++) s.pin_deg[size_t(i)] = wrap(throws[size_t(i % (n / 2))], 360); };
+    switch (n) {
+      case 2: s.firing_order = {2, 1}; shared({0}); break;                                   // 270 and 450 degrees, as in 90 degree twins
+      case 4: s.firing_order = {1, 3, 2, 4}; shared({0, 0}); break;                           // both throws together: 90, 270, 90, 270
+      case 6: s.firing_order = {1, 4, 2, 5, 3, 6}; even_pins(); break;                        // split pins, even 120
+      case 8: s.firing_order = {1, 5, 4, 8, 6, 3, 7, 2}; even_pins(); break;            // cross-plane, as Ford's 5.0: four shared pins, 90 degrees apart
+      case 10: s.firing_order = {1, 6, 5, 10, 2, 7, 3, 8, 4, 9}; even_pins(); break;          // comes out as five shared pins
+      default: s.firing_order = {1, 7, 5, 11, 3, 9, 6, 12, 2, 8, 4, 10}; even_pins(); break;  // two sixes on six shared pins
+    }
+  }
+  const double Vcyl_L = kPi / 4 * bore * bore * stroke * 1e-6, Vtot = Vcyl_L * n;
+  s.rod_mm = 1.62 * stroke;
+  s.valve_angle_deg = 50;
+  s.intake_valve_mm = 0.405 * bore; s.exhaust_valve_mm = 0.35 * bore;
+  s.cam_percent = cam;
+  s.low = s.high = blend_cam(cam, s.intake_valve_mm, s.exhaust_valve_mm);
+  s.phasing = {{0, 0}};
+  // Pipes sized for gas speed: port area against valve head area, header and collector against that.
+  const double ai = std::sqrt(2.0) * s.intake_valve_mm, ae = std::sqrt(2.0) * s.exhaust_valve_mm;  // one round pipe of two valve heads
+  s.runner_mm = 330; s.runner_d0_mm = 0.98 * ai; s.runner_d1_mm = 0.88 * ai;
+  s.plenum_L = std::max(1.5 * Vtot, 0.8);
+  s.throttle_mm = 44 * std::sqrt(std::max(Vtot, 0.4)); s.duct_mm = 450; s.duct_d_mm = 1.15 * s.throttle_mm;
+  s.header_d0_mm = 0.92 * ae; s.header_d1_mm = 0.98 * ae;
+  s.exhausts = l != Layout::Inline && n >= 6 ? 2 : 1;
+  const double Vsys = Vtot / s.exhausts;
+  s.collector_L = 0.12 * Vsys + 0.05;
+  s.pipe_mm = 1500; s.pipe_d_mm = 42 * std::sqrt(std::max(Vsys, 0.4)); s.muffler_L = 6 * std::max(Vsys, 0.5); s.muffler_pipe_mm = 250; s.tail_mm = 500; s.tail_d_mm = 0.95 * s.pipe_d_mm;
+  s.recip_kg = 0.62 * std::pow(bore / 86, 2.6);
+  s.inertia_kg_m2 = 0.06 + 0.045 * Vtot;
+  s.name = s.title();
+  return s;
+}
+
+static Lobe lobe(const Json& j) { return {j.at("duration_deg").num, j.at("lift_mm").num, j.at("centre_deg").num}; }
+
+EngineSpec EngineSpec::from_json(const Json& j) {
+  const std::string lay = j.get("layout", "inline");
+  const Layout l = lay == "v" ? Layout::V : lay == "flat" ? Layout::Flat : Layout::Inline;
+  if (lay != "v" && lay != "flat" && lay != "inline") throw std::runtime_error("layout must be inline, v or flat");
+  EngineSpec s = make(l, int(j.at("cylinders").num), j.at("bore_mm").num, j.at("stroke_mm").num, j.get("cam_percent", 58.0), j.get("header_mm", 620.0));
+  if (std::string(j.get("crank", "")) == "flat-plane") {
+    if (l != Layout::V || s.cylinders != 8) throw std::runtime_error("a flat-plane crank is a choice for the V8 only");
+    s.firing_order = {1, 5, 3, 7, 4, 8, 2, 6}; s.pin_deg = {315, 135, 135, 315, 315, 135, 135, 315};
+  }
+  s.id = j.get("id", "");
+  s.name = j.get("name", s.name.c_str());
+  struct { const char* k; double* v; } f[] = {
+    {"rod_mm", &s.rod_mm}, {"pin_offset_mm", &s.pin_offset_mm}, {"compression", &s.compression}, {"valve_angle_deg", &s.valve_angle_deg},
+    {"intake_valve_mm", &s.intake_valve_mm}, {"exhaust_valve_mm", &s.exhaust_valve_mm}, {"crossover_rpm", &s.crossover_rpm},
+    {"runner_mm", &s.runner_mm}, {"runner_d0_mm", &s.runner_d0_mm}, {"runner_d1_mm", &s.runner_d1_mm}, {"plenum_L", &s.plenum_L}, {"throttle_mm", &s.throttle_mm},
+    {"duct_mm", &s.duct_mm}, {"duct_d_mm", &s.duct_d_mm}, {"duct_loss", &s.duct_loss}, {"header_d0_mm", &s.header_d0_mm}, {"header_d1_mm", &s.header_d1_mm},
+    {"collector_L", &s.collector_L}, {"secondary_mm", &s.secondary_mm}, {"secondary_d_mm", &s.secondary_d_mm}, {"pipe_mm", &s.pipe_mm}, {"pipe_d_mm", &s.pipe_d_mm}, {"pipe_loss", &s.pipe_loss},
+    {"muffler_L", &s.muffler_L}, {"muffler_pipe_mm", &s.muffler_pipe_mm}, {"tail_mm", &s.tail_mm}, {"tail_d_mm", &s.tail_d_mm},
+    {"octane", &s.octane}, {"afr", &s.afr}, {"idle_rpm", &s.idle_rpm}, {"redline_rpm", &s.redline_rpm}, {"limit_rpm", &s.limit_rpm}, {"inertia_kg_m2", &s.inertia_kg_m2}, {"recip_kg", &s.recip_kg}};
+  for (auto& x : f) *x.v = j.get(x.k, *x.v);
+  s.intake_valves = int(j.get("intake_valves", double(s.intake_valves))); s.exhaust_valves = int(j.get("exhaust_valves", double(s.exhaust_valves)));
+  s.exhausts = int(j.get("exhausts", double(s.exhausts)));
+  if (auto* c = j.find("crank_pins_deg")) s.pin_deg = c->numbers();
+  if (auto* c = j.find("firing_order")) { s.firing_order.clear(); for (double v : c->numbers()) s.firing_order.push_back(int(v)); }
+  if (auto* c = j.find("bank")) { s.bank.clear(); for (double v : c->numbers()) s.bank.push_back(int(v)); }
+  if (auto* c = j.find("bank_angle_deg")) { s.bank_angle_deg = c->num; s.bank_deg = {-c->num / 2, c->num / 2}; }
+  if (int(s.pin_deg.size()) != s.cylinders || int(s.bank.size()) != s.cylinders) throw std::runtime_error("crank_pins_deg and bank need one entry per cylinder");
+  if (auto* c = j.find("cams")) {
+    const Json& lo = c->at("low");
+    s.low = {lobe(lo.at("intake")), lobe(lo.at("exhaust"))};
+    const Json& hi = c->find("high") ? c->at("high") : lo;
+    s.high = {lobe(hi.at("intake")), lobe(hi.at("exhaust"))};
+  }
+  if (auto* c = j.find("phasing_rpm_deg")) { s.phasing.clear(); for (auto& p : c->arr) s.phasing.emplace_back(p.arr.at(0).num, p.arr.at(1).num); }
+  if (auto* c = j.find("header_pairs")) for (auto& g : c->arr) { s.header_pairs.emplace_back(); for (double v : g.numbers()) s.header_pairs.back().push_back(int(v)); }
+  s.firing_angles_deg();  // throws when the crank and the order disagree
+  return s;
+}
+EngineSpec EngineSpec::load(const std::string& path) {
+  try { return from_json(Json::parse(read_file(path))); }
+  catch (const std::exception& e) { throw std::runtime_error(path + ": " + e.what()); }
+}
+}  // namespace rl

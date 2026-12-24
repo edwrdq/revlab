@@ -1,0 +1,369 @@
+#include "engine.hpp"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+
+namespace rl {
+double valve_area(double L, double D, double cd) {
+  // Two limits in series: the curtain under the head at small lift, with a discharge coefficient of 0.68, and the
+  // throat (0.87 of the head diameter, less the stem) at large lift, with 0.85. Heywood ch. 6.3 gives curtain
+  // coefficients of 0.6 to 0.7 falling with lift/diameter; the blend below follows that fall.
+  const double curtain = 0.68 * kPi * D * L, Dt = 0.87 * D, stem = 0.16 * D, throat = 0.85 * kPi / 4 * (Dt * Dt - stem * stem);
+  const double r = curtain / throat, r2 = r * r;
+  return cd * curtain / std::sqrt(std::sqrt(1 + r2 * r2));
+}
+
+static double table(const std::vector<std::pair<double, double>>& t, double x) {
+  if (x <= t.front().first) return t.front().second;
+  for (size_t i = 1; i < t.size(); i++) if (x <= t[i].first) return t[i - 1].second + (x - t[i - 1].first) / (t[i].first - t[i - 1].first) * (t[i].second - t[i - 1].second);
+  return t.back().second;
+}
+
+Engine::Engine(EngineSpec spec, std::shared_ptr<const Tables> tables, const Calibration& cal, const Grid& grid, const Ambient& amb)
+    : s_(std::move(spec)), tab_(std::move(tables)), cal_(cal), amb_(amb), gas_(std::make_shared<GasModel>(14.7 / s_.afr)), net_(*gas_) {
+  afr_ = s_.afr;
+  geo_.bore_m = s_.bore_mm * 1e-3; geo_.stroke_m = s_.stroke_mm * 1e-3; geo_.rod_m = s_.rod_mm * 1e-3; geo_.pin_offset_m = s_.pin_offset_mm * 1e-3;
+  geo_.compression = s_.compression; geo_.valve_angle_rad = s_.valve_angle_deg * rl::kDeg;
+  chamber_ = std::make_shared<Chamber>(geo_);
+  for (double a : s_.firing_angles_deg()) fire_.push_back(a * rl::kDeg);
+  const size_t n = size_t(s_.cylinders);
+  now_.resize(n); last_.resize(n); walls_.resize(n); cres_.resize(n); spark_.assign(n, NAN); ivc_.assign(n, 0); lift_in_.assign(n, 0); lift_ex_.assign(n, 0); p_exh_work_.assign(n, 0);
+  build(grid);
+  for (size_t i = 0; i < n; i++) {
+    cyl_.emplace_back(geo_, chamber_, tab_);
+    cyl_[i].set_gas(gas_);
+    cyl_[i].octane = s_.octane;
+    const double th = local_angle(int(i));
+    cyl_[i].fill(th, 400, amb_.p_Pa, 14.7 / afr_, 0.3, 0, 0);
+    cyl_[i].begin_cycle();
+  }
+  set_cams();
+}
+
+void Engine::build(const Grid& g) {
+  const auto air = gas_->mix(0, 0), burned = gas_->mix(0, 1);
+  air_in_.set(amb_.p_Pa, amb_.T_K, air, 0, 0);
+  air_out_.set(amb_.p_Pa, amb_.T_K, air, 0, 0);
+  (void)burned;
+  const int n = s_.cylinders, banks = int(s_.bank_deg.size());
+  // Volumes are numbered first: pipes keep pointers to them, so the vector must not grow afterwards.
+  const int groups = int(s_.header_pairs.size());
+  vol_.resize(size_t(2 + groups + banks + 2 * s_.exhausts));
+  int v = 0;
+  auto volume = [&](double litres, double T, double yb, double wall_K) {
+    Volume& q = vol_[size_t(v)];
+    q.V = litres * 1e-3; q.fill(*gas_, amb_.p_Pa, T, 0, yb);
+    q.wall_area = 6 * std::pow(q.V, 2.0 / 3); q.wall_K = wall_K; q.h_W_m2K = 0;
+    return v++;
+  };
+  throttle_vol_ = volume(0.15 + 0.05 * s_.displacement_m3() * 1e3, amb_.T_K, 0, amb_.T_K);  // the space in front of the plate
+  plenum_ = volume(s_.plenum_L, amb_.T_K, 0, 320);
+  auto pipe = [&](double L, double d0, double d1, double dx, double T, double yb, double wall, double fr, double K, double heat) {
+    PipeSpec p; p.length_m = L * 1e-3; p.d0_m = d0 * 1e-3; p.d1_m = d1 * 1e-3; p.wall_K = wall; p.friction = fr; p.loss_K = K; p.heat = heat;
+    const int id = net_.add(p, dx);
+    net_.fill(id, amb_.p_Pa, T, 0, yb);
+    return id;
+  };
+  auto join = [&](int p, int end, Reservoir* r) { net_.pipes[size_t(p)].end[end] = {r, 1.0, 0, 0}; };  // area set in finish below
+  // Flanged or not, a pipe mouth behaves as if it were longer by about 0.6 radii (Levine and Schwinger, Phys. Rev. 73, 1948)
+  const double mouth = 0.6 * 0.5;
+  duct_ = pipe(s_.duct_mm + mouth * s_.duct_d_mm, s_.duct_d_mm, s_.duct_d_mm, g.intake_m * 1.5, amb_.T_K, 0, amb_.T_K, 1.2, s_.duct_loss, 0);
+  join(duct_, 0, &air_in_); join(duct_, 1, &vol_[size_t(throttle_vol_)].res);
+  for (int i = 0; i < n; i++) {
+    runner_.push_back(pipe(s_.runner_mm, s_.runner_d0_mm, s_.runner_d1_mm, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3));
+    join(runner_.back(), 0, &vol_[size_t(plenum_)].res);
+    net_.pipes[size_t(runner_.back())].end[1] = {&cres_[size_t(i)], 0, 0, 0};
+  }
+  for (int i = 0; i < n; i++) {
+    header_.push_back(pipe(s_.header_mm, s_.header_d0_mm, s_.header_d1_mm, g.exhaust_m, 900, 1, 750, 1.4, 0.3, 1.4));
+    net_.pipes[size_t(header_.back())].end[0] = {&cres_[size_t(i)], 0, 0, 0};
+  }
+  std::vector<int> goes_to(size_t(n), -1), pair_vol;
+  for (int k = 0; k < groups; k++) { pair_vol.push_back(volume(0.4 * s_.collector_L, 850, 1, 750)); for (int c : s_.header_pairs[size_t(k)]) goes_to[size_t(c - 1)] = pair_vol.back(); }
+  for (int b = 0; b < banks; b++) collector_.push_back(volume(s_.collector_L, 850, 1, 750));
+  for (int i = 0; i < n; i++) join(header_[size_t(i)], 1, &vol_[size_t(goes_to[size_t(i)] >= 0 ? goes_to[size_t(i)] : collector_[size_t(s_.bank[size_t(i)])])].res);
+  for (int k = 0; k < groups; k++) {
+    secondary_.push_back(pipe(s_.secondary_mm, s_.secondary_d_mm, s_.secondary_d_mm, g.exhaust_m, 850, 1, 750, 1.3, 0.2, 1.2));
+    join(secondary_.back(), 0, &vol_[size_t(pair_vol[size_t(k)])].res);
+    join(secondary_.back(), 1, &vol_[size_t(collector_[size_t(s_.bank[size_t(s_.header_pairs[size_t(k)][0] - 1)])])].res);
+  }
+  std::vector<int> m1, m2;
+  for (int e = 0; e < s_.exhausts; e++) { m1.push_back(volume(s_.muffler_L * 0.45, 700, 1, 600)); m2.push_back(volume(s_.muffler_L * 0.55, 700, 1, 600)); }
+  // when two banks share one exhaust each brings its own pipe, sized for its share
+  const double share = banks > s_.exhausts ? 1 / std::sqrt(2.0) : 1;
+  for (int b = 0; b < banks; b++) {
+    down_.push_back(pipe(s_.pipe_mm, s_.pipe_d_mm * share, s_.pipe_d_mm * share, g.exhaust_m * 1.5, 800, 1, 650, 1.3, s_.pipe_loss, 1.0));
+    join(down_.back(), 0, &vol_[size_t(collector_[size_t(b)])].res);
+    join(down_.back(), 1, &vol_[size_t(m1[size_t(std::min(b, s_.exhausts - 1))])].res);
+  }
+  for (int e = 0; e < s_.exhausts; e++) {
+    mid_.push_back(pipe(s_.muffler_pipe_mm, s_.pipe_d_mm, s_.pipe_d_mm, g.exhaust_m * 1.5, 700, 1, 600, 1.3, 0.3, 1));
+    join(mid_.back(), 0, &vol_[size_t(m1[size_t(e)])].res); join(mid_.back(), 1, &vol_[size_t(m2[size_t(e)])].res);
+    tail_.push_back(pipe(s_.tail_mm + mouth * s_.tail_d_mm, s_.tail_d_mm, s_.tail_d_mm, g.exhaust_m * 1.5, 700, 1, 550, 1.2, 0.2, 1));
+    join(tail_.back(), 0, &vol_[size_t(m2[size_t(e)])].res); join(tail_.back(), 1, &air_out_);
+  }
+  for (auto& p : net_.pipes) for (int e = 0; e < 2; e++) if (p.end[e].area_eff == 1.0) p.end[e].area_eff = 1.0;  // m2: larger than any pipe, so the full end is open
+  net_.finish();
+  pipe_heat_.assign(net_.pipes.size(), 0); pipe_Tg_.assign(net_.pipes.size(), 0);
+}
+
+double Engine::local_angle(int i) const {
+  double a = theta_ - fire_[size_t(i)];
+  if (a < 0) a += 4 * kPi;
+  return a;
+}
+
+void Engine::set_cams() {
+  const double rpm = crank_rpm();
+  const bool hi = s_.crossover_rpm > 0 ? rpm >= s_.crossover_rpm : true;
+  const CamSet& c = hi ? s_.high : s_.low;
+  const double adv = table(s_.phasing, rpm), d = rl::kDeg;
+  in_ = {(c.intake.centre_deg - adv) * d, c.intake.duration_deg / 2 * d, c.intake.lift_mm * 1e-3};
+  ex_ = {(720 - c.exhaust.centre_deg) * d, c.exhaust.duration_deg / 2 * d, c.exhaust.lift_mm * 1e-3};
+  evo_ = ex_.centre - ex_.half;
+  cam_rpm_ = rpm;
+}
+
+void Engine::set_afr(double afr) {
+  if (std::fabs(afr - afr_) < 0.05) return;
+  afr_ = afr;
+  gas_ = std::make_shared<GasModel>(14.7 / afr);
+  net_.set_gas(*gas_);
+  for (auto& c : cyl_) c.set_gas(gas_);
+}
+
+double Engine::friction_torque() const { return fmep_ * s_.displacement_m3() / (4 * kPi); }
+double Engine::inlet_flow() const { return -net_.pipes[size_t(duct_)].end[0].mdot; }
+double Engine::outlet_flow(int k) const { return net_.pipes[size_t(tail_[size_t(k)])].end[1].mdot; }
+double Engine::outlet_velocity(int k) const { const int p = tail_[size_t(k)]; return net_.velocity(p, net_.pipes[size_t(p)].n - 1); }
+double Engine::outlet_density(int k) const { const int p = tail_[size_t(k)]; return net_.density(p, net_.pipes[size_t(p)].n - 1); }
+double Engine::inlet_velocity() const { return net_.velocity(duct_, 0); }
+double Engine::total_mass() const {
+  double m = net_.mass();
+  for (auto& v : vol_) m += v.mass();
+  for (auto& c : cyl_) m += c.mass();
+  return m;
+}
+
+void Engine::step(double dt) {
+  const double dth = omega * dt, rpm = crank_rpm();
+  if (std::fabs(rpm - cam_rpm_) > 20) set_cams();
+  const size_t n = cyl_.size();
+  // ---- valves at mid step ----
+  const double Di = s_.intake_valve_mm * 1e-3, De = s_.exhaust_valve_mm * 1e-3;
+  for (size_t i = 0; i < n; i++) {
+    double a = local_angle(int(i)) + 0.5 * dth;
+    if (a >= 4 * kPi) a -= 4 * kPi;
+    lift_in_[i] = in_.at(a); lift_ex_[i] = ex_.at(a);
+    net_.pipes[size_t(runner_[i])].end[1].area_eff = lift_in_[i] > 0 ? s_.intake_valves * valve_area(lift_in_[i], Di, cal_.valve_discharge) : 0;
+    net_.pipes[size_t(header_[i])].end[0].area_eff = lift_ex_[i] > 0 ? s_.exhaust_valves * valve_area(lift_ex_[i], De, cal_.valve_discharge) : 0;
+    Cylinder& c = cyl_[i];
+    if (lift_in_[i] > 0 || lift_ex_[i] > 0) {
+      if (c.two_zone) {  // the exhaust valve is opening on the last of the burn: join the zones first
+        const Inflow none;
+        c.step(local_angle(int(i)), local_angle(int(i)), 0, false, none, NAN, cal_, walls_[i], rpm);
+      }
+      const double M = c.mass();
+      cres_[i].set(c.p, c.T, c.fresh_mix(), c.m[kFuel] / M, c.m[kBurned] / M);
+    }
+  }
+  // ---- fuel: the injector keeps the air next to the intake valve at the set mixture ----
+  const double far = 1 / afr_;
+  if (fuel_on) for (size_t i = 0; i < n; i++) {
+    if (lift_in_[i] <= 0) continue;
+    const int p = runner_[i], nc = net_.pipes[size_t(p)].n;
+    for (int k = std::max(0, nc - 3); k < nc; k++) {
+      const double V = net_.area(p, k + 0.5) * net_.pipes[size_t(p)].dx, rho = net_.density(p, k), yf = net_.y_fuel(p, k), yb = net_.y_burned(p, k);
+      const double air = rho * V * (1 - yf - yb), need = air * far - rho * V * yf;
+      if (need > 1e-3 * air * far) {
+        // Liquid iso-octane at 298 K holds 308 kJ/kg less than its vapour (NIST WebBook, 35.1 kJ/mol). Half of that
+        // heat is taken from the port wall and the back of the valve, half from the air. Estimate.
+        const auto fm = gas_->mix(1, 0);
+        net_.inject(p, k, need, need * (fm.enthalpy(298.15) - 0.5 * 308e3));
+        fuel_injected_ += need;
+      }
+    }
+  }
+  // ---- gas ----
+  net_.step(dt);
+  Volume& tv = vol_[size_t(throttle_vol_)];
+  Volume& pl = vol_[size_t(plenum_)];
+  const double At = kPi / 4 * s_.throttle_mm * s_.throttle_mm * 1e-6;
+  // butterfly plate: open area grows as 1 - cos(angle), 3 to 88 degrees
+  const double ang = (3 + 85 * std::clamp(throttle, 0.0, 1.0)) * rl::kDeg, ref = std::cos(3 * rl::kDeg);
+  orifice(tv.res, pl.res, 0.88 * At * std::clamp(1 - std::cos(ang) / ref + 0.0002, 0.0, 1.0) + idle_air, dt);
+  // exhaust temperature as a gauge would average it: enthalpy flow over mass flow where the headers end
+  for (int c : collector_) { const Reservoir& r = vol_[size_t(c)].res; if (r.dm > 0 || r.out > 0) { exh_H_ += vol_[size_t(c)].T * r.out; exh_m_ += r.out; } col_sum_ += vol_[size_t(c)].p * dt / double(collector_.size()); }
+  for (auto& v : vol_) v.update(*gas_, dt);
+  plen_sum_ += pl.p * dt; t_cycle_ += dt;
+  for (size_t p = 0; p < net_.pipes.size(); p++) { pipe_heat_[p] += net_.pipes[p].heat_W * dt; pipe_Tg_[p] += net_.temperature(int(p), net_.pipes[p].n / 2) * dt; }
+  // ---- cylinders ----
+  torque_ = 0;
+  for (size_t i = 0; i < n; i++) {
+    Cylinder& c = cyl_[i];
+    const double a0 = local_angle(int(i)), a1 = a0 + dth;
+    const bool closed = lift_in_[i] <= 0 && lift_ex_[i] <= 0;
+    Inflow in;
+    if (!closed) {
+      Reservoir& r = cres_[i];
+      in.m[kAir] = r.dm - r.dmf - r.dmb; in.m[kFuel] = r.dmf; in.m[kBurned] = r.dmb; in.H = r.dH; in.jet_J = r.jet; in.m_out = r.out;
+      const double f = -net_.pipes[size_t(runner_[i])].end[1].mdot;
+      (void)f;
+      now_[i].air_kg += net_.pipes[size_t(runner_[i])].end[1].mdot * dt;  // all gas for now; the fuel part comes off in the report
+      spark_[i] = NAN; ivc_[i] = -1;
+      r.clear();
+    } else if (ivc_[i] < 0 && a0 > kPi && a0 < 2 * kPi) {  // the valves have just shut: choose the spark
+      ivc_[i] = a0;
+      CylinderReport& q = now_[i];
+      q.p_ivc = c.p; q.T_ivc = c.T;
+      const double Sp = std::max(geo_.mean_piston_speed(rpm), 0.1);
+      q.K_speed = std::sqrt(2 * c.K / c.mass()) / Sp; q.u_ivc = c.u_prime() / Sp;
+      if (spark_on && c.fuel_burnable()) {
+        double at;
+        if (spark_mode == SparkMode::Optimise) {
+          const SparkResult b = best_spark(c, a0, evo_, rpm, cal_, walls_[i]);
+          at = b.best; q.mbt_deg = (2 * kPi - b.mbt) / rl::kDeg; q.knock_limited = b.knock_limited;
+        } else at = 2 * kPi - spark_deg * rl::kDeg;
+        at -= spark_offset_deg * rl::kDeg;
+        spark_[i] = std::max(at, a1);
+        q.spark_deg = (2 * kPi - spark_[i]) / rl::kDeg;
+      }
+    }
+    const bool was = c.two_zone;
+    const double k0 = c.cyc.knock, w0 = c.cyc.work_J;
+    c.step(a0, a1, dt, closed, in, spark_[i], cal_, walls_[i], rpm);
+    if (!was && c.two_zone) firings_++;
+    if (k0 < 0 && c.cyc.knock >= 0) knock_level_ = std::max(knock_level_, c.cyc.knock);
+    if (a0 < kPi || a0 >= 3 * kPi) p_exh_work_[i] += c.cyc.work_J - w0;  // intake and exhaust strokes
+    if (c.two_zone && c.T_b > 1500) now_[i].NO_ppm = 1e6 * c.nNO / (c.p * c.V / (kR * c.T));
+    const double am = a0 + 0.5 * dth, x1 = geo_.drop_rate(am);
+    torque_ += (c.p - 1e5) * geo_.area() * x1 - s_.recip_kg * omega * omega * geo_.drop_accel(am) * x1;
+    if (a1 >= 4 * kPi) end_of_cycle(int(i));
+  }
+  theta_ += dth;
+  if (theta_ >= 4 * kPi) {
+    theta_ -= 4 * kPi;
+    if (exh_m_ > 0) T_exh_ = exh_H_ / exh_m_;
+    if (t_cycle_ > 0) { p_plen_ = plen_sum_ / t_cycle_; p_col_ = col_sum_ / t_cycle_; warm_pipes(); }
+    exh_H_ = exh_m_ = plen_sum_ = col_sum_ = t_cycle_ = 0;
+  }
+}
+
+void Engine::end_of_cycle(int i) {
+  Cylinder& c = cyl_[size_t(i)];
+  CylinderReport& q = now_[size_t(i)];
+  const double Vd = geo_.displacement(), rpm = crank_rpm(), tc = 120 / std::max(rpm, 50.0);
+  q.imep_Pa = c.cyc.work_J / Vd; q.pmep_Pa = -p_exh_work_[size_t(i)] / Vd; q.p_max_Pa = c.cyc.p_max; q.heat_J = c.cyc.heat_J; q.fuel_kg = c.cyc.fuel_kg;
+  q.knock = c.cyc.knock; q.residual = c.residual; q.u_prime = c.cyc.u_prime_spark; q.unburned = c.cyc.unburned;
+  q.th_pmax_deg = c.cyc.th_pmax / rl::kDeg - 360; q.th_50_deg = c.cyc.th_50 / rl::kDeg - 360; q.burn_deg = (c.cyc.th_90 - c.cyc.th_10) / rl::kDeg;
+  // Metal temperatures follow the heat of the last cycle through the resistance of the metal and its cooling side.
+  // Head: 10 mm of aluminium and boiling-point coolant; piston: crown, rings and oil; liner: 6 mm of iron. Estimates.
+  Walls& w = walls_[size_t(i)];
+  auto relax = [&](double& T, double cool, double Q, double A, double Rth) { T += 0.3 * (std::clamp(cool + Q / tc / A * Rth, 300.0, 700.0) - T); };
+  relax(w.head_K, 365, c.cyc.heat_head, chamber_->head_area(), 1.6e-4);
+  relax(w.piston_K, 390, c.cyc.heat_piston, chamber_->piston_area(), 2.0e-4);
+  relax(w.liner_K, 365, c.cyc.heat_liner, chamber_->liner_area(0.5 * geo_.stroke_m), 2.0e-4);
+  fmep_ += 0.5 * (cal_.fmep_Pa(c.cyc.p_max, geo_.mean_piston_speed(rpm)) - fmep_);
+  last_[size_t(i)] = q;
+  q = CylinderReport();
+  p_exh_work_[size_t(i)] = 0;
+  knock_level_ *= 0.7;
+  c.begin_cycle();
+}
+
+// Exhaust pipe walls settle where the gas gives as much heat as the outside takes: free convection in moving air
+// (30 W/m2K) and radiation from oxidised steel (emissivity 0.8).
+void Engine::warm_pipes() {
+  for (size_t k = 0; k < net_.pipes.size(); k++) {
+    auto& p = net_.pipes[k];
+    const bool hot = std::find(header_.begin(), header_.end(), int(k)) != header_.end() || std::find(down_.begin(), down_.end(), int(k)) != down_.end() ||
+                     std::find(secondary_.begin(), secondary_.end(), int(k)) != secondary_.end() || std::find(mid_.begin(), mid_.end(), int(k)) != mid_.end() || std::find(tail_.begin(), tail_.end(), int(k)) != tail_.end();
+    const double Q = pipe_heat_[k] / t_cycle_, Tg = pipe_Tg_[k] / t_cycle_;
+    pipe_heat_[k] = pipe_Tg_[k] = 0;
+    if (!hot) continue;
+    const double A = kPi * 0.5 * (p.spec.d0_m + p.spec.d1_m) * p.spec.length_m, q = -Q / A;  // W/m2 from gas to wall
+    const double hin = std::clamp(q / std::max(Tg - p.wall_K, 20.0), 5.0, 5000.0);
+    double lo = amb_.T_K, hi = std::max(Tg, lo + 1);
+    for (int i = 0; i < 40; i++) { const double T = 0.5 * (lo + hi); if (hin * (Tg - T) > 30 * (T - amb_.T_K) + 0.8 * 5.67e-8 * (std::pow(T, 4) - std::pow(amb_.T_K, 4))) lo = T; else hi = T; }
+    net_.set_wall(int(k), p.wall_K + 0.3 * (lo - p.wall_K));
+  }
+}
+
+void Engine::run_cycle() {
+  const double start = theta_;
+  double turned = 0;
+  while (turned < 4 * kPi - 1e-9) {
+    double dt = net_.max_dt(0.85);
+    dt = std::min({dt, 1.0 * rl::kDeg / omega, (4 * kPi - turned) / omega + 1e-12});
+    step(dt);
+    turned += dt * omega;
+  }
+  (void)start;
+}
+
+EngineReport Engine::report() const {
+  EngineReport r;
+  r.rpm = crank_rpm();
+  const double n = double(last_.size()), rho = amb_.p_Pa / (gas_->R[kAir] * amb_.T_K), Vd = geo_.displacement();
+  double fuel = 0, air = 0;
+  for (auto& c : last_) {
+    r.imep_Pa += c.imep_Pa / n; r.pmep_Pa += c.pmep_Pa / n; r.p_max_Pa += c.p_max_Pa / n; r.spark_deg += c.spark_deg / n; r.mbt_deg += c.mbt_deg / n;
+    r.residual += c.residual / n; r.NO_ppm += c.NO_ppm / n; r.th_50_deg += c.th_50_deg / n; r.th_pmax_deg += c.th_pmax_deg / n; r.burn_deg += c.burn_deg / n;
+    r.u_prime += c.u_prime / n; r.K_speed += c.K_speed / n; r.u_ivc += c.u_ivc / n; r.T_ivc += c.T_ivc / n; r.p_ivc += c.p_ivc / n;
+    r.knock = std::max(r.knock, c.knock); r.knock_limited |= c.knock_limited;
+    fuel += c.fuel_kg / n; air += c.air_kg / n;
+    r.imep_cyl.push_back(c.imep_Pa);
+  }
+  const double fa = 1 / afr_;
+  r.ve = air / (1 + fa) / (rho * Vd);  // what passed the valves is air and its fuel
+  r.fmep_Pa = cal_.fmep_Pa(r.p_max_Pa, geo_.mean_piston_speed(r.rpm));
+  r.bmep_Pa = r.imep_Pa - r.fmep_Pa;
+  r.torque_Nm = r.bmep_Pa * s_.displacement_m3() / (4 * kPi);
+  r.power_W = r.torque_Nm * omega;
+  // lower heating value from the same enthalpies the solver burns
+  static const double lhv = [] { Moles a = fuel_air(1), b{}; const auto e = element_mol(a); b[CO2] = e[EC]; b[H2O] = e[EH] / 2; b[N2] = e[EN] / 2; return (enthalpy_J(a, 298.15) - enthalpy_J(b, 298.15)) / (a[IC8H18] * kSpeciesData[IC8H18].W_kg_mol); }();
+  const double fuel_in = air * fa / (1 + fa);
+  r.bte = fuel_in > 0 ? r.bmep_Pa * Vd / (fuel_in * lhv) : 0;
+  r.afr = afr_; r.T_exhaust_K = T_exh_; r.p_collector_Pa = p_col_; r.p_plenum_Pa = p_plen_;
+  (void)fuel;
+  return r;
+}
+
+EngineReport solve_speed(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, double rpm, const SteadyOptions& o, Engine** keep) {
+  auto e = std::make_unique<Engine>(s, std::move(t), c, o.grid, o.ambient);
+  e->omega = rpm / 60 * 2 * kPi; e->throttle = o.throttle; e->spark_offset_deg = o.spark_offset_deg;
+  double prev = 0;
+  int calm = 0, k = 0;
+  EngineReport r;
+  for (k = 1; k <= o.max_cycles; k++) {
+    e->run_cycle();
+    r = e->report();
+    const double d = std::fabs(r.imep_Pa - prev) / std::max(std::fabs(r.imep_Pa), 1e4);
+    prev = r.imep_Pa; r.settle = d;
+    calm = d < o.tolerance ? calm + 1 : 0;
+    if (k >= o.min_cycles && calm >= 3) break;
+  }
+  r.cycles = std::min(k, o.max_cycles);
+  if (keep) *keep = e.release();
+  return r;
+}
+std::vector<EngineReport> sweep(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, const std::vector<double>& rpms, int threads, const SteadyOptions& o) {
+  std::vector<EngineReport> r(rpms.size());
+  std::atomic<size_t> next{0};
+  std::vector<std::thread> th;
+  std::string error;
+  std::mutex m;
+  for (int i = 0; i < threads; i++) th.emplace_back([&] {
+    for (size_t k; (k = next++) < rpms.size();) {
+      const size_t j = rpms.size() - 1 - k;  // fast ones last to first: slow speeds cost the most and are few
+      try { r[j] = solve_speed(s, t, c, rpms[j], o); } catch (const std::exception& e) { std::lock_guard<std::mutex> l(m); error = e.what(); }
+    }
+  });
+  for (auto& x : th) x.join();
+  if (!error.empty()) throw std::runtime_error(error);
+  return r;
+}
+}  // namespace rl

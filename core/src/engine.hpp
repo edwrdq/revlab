@@ -1,0 +1,131 @@
+// A complete engine: cylinders, valves, pipes and volumes stepped together. Live and Solve both use this class,
+// with different grids and time steps.
+#pragma once
+#include <array>
+#include <memory>
+#include <vector>
+#include "cylinder.hpp"
+#include "pipes.hpp"
+#include "spec.hpp"
+
+namespace rl {
+struct Ambient { double p_Pa = 99000, T_K = 298.15; };  // SAE J1349 reference air: 25 C, 99 kPa dry
+struct Grid { double intake_m = 0.012, exhaust_m = 0.014; };
+
+struct LiftCurve {  // smooth lift with continuous acceleration that starts and ends at zero
+  double centre = 0, half = 1, lift = 0;  // rad, rad, m; centre in local crank angle
+  double at(double th) const {
+    double x = th - centre;
+    if (x > 2 * kPi) x -= 4 * kPi; else if (x < -2 * kPi) x += 4 * kPi;
+    x /= half;
+    const double z = x * x;
+    if (z >= 1) return 0;
+    const double z4 = z * z * z * z;
+    return lift * (1 + z * (-5.0 / 3) + z4 * (5.0 / 3 - z));  // powers 2, 8 and 10
+  }
+};
+// Effective flow area of one valve, m2. See DECISIONS.md for the discharge data.
+double valve_area(double lift_m, double head_d_m, double discharge);
+
+struct CylinderReport {  // one finished cycle of one cylinder
+  double imep_Pa = 0, pmep_Pa = 0, p_max_Pa = 0, air_kg = 0, fuel_kg = 0, heat_J = 0, spark_deg = 0, mbt_deg = 0, knock = -1, residual = 0;
+  double th_pmax_deg = 0, th_50_deg = 0, burn_deg = 0, NO_ppm = 0, u_prime = 0, p_ivc = 0, T_ivc = 0, unburned = 0;
+  double K_speed = 0, u_ivc = 0;  // mean flow and turbulence speed at intake closing, in mean piston speeds
+  bool knock_limited = false;
+};
+struct EngineReport {  // average over the cylinders, one engine cycle
+  double rpm = 0, torque_Nm = 0, power_W = 0, imep_Pa = 0, pmep_Pa = 0, fmep_Pa = 0, bmep_Pa = 0, ve = 0, bte = 0, p_max_Pa = 0;
+  double T_exhaust_K = 0, spark_deg = 0, mbt_deg = 0, knock = -1, residual = 0, NO_ppm = 0, th_50_deg = 0, th_pmax_deg = 0, burn_deg = 0, p_collector_Pa = 0, p_plenum_Pa = 0, afr = 0;
+  double u_prime = 0, K_speed = 0, u_ivc = 0, T_ivc = 0, p_ivc = 0;
+  bool knock_limited = false;
+  int cycles = 0;
+  double settle = 1;  // relative change of indicated pressure over the last cycle
+  std::vector<double> imep_cyl;
+};
+
+class Engine {
+ public:
+  Engine(EngineSpec spec, std::shared_ptr<const Tables> tables, const Calibration& cal, const Grid& grid, const Ambient& amb = {});
+
+  // ---- controls ----
+  double omega = 100;           // rad/s
+  double throttle = 1;          // 0 closed to 1 wide open
+  double idle_air = 0;          // m2 of extra opening past the throttle
+  bool fuel_on = true, spark_on = true;
+  enum class SparkMode { Optimise, Map } spark_mode = SparkMode::Optimise;
+  double spark_deg = 20;        // before top centre, for Map
+  double spark_offset_deg = 0;  // added to the optimum
+
+  void step(double dt);         // one time step
+  double max_dt() const { return net_.max_dt(); }
+  void run_cycle();             // 720 degrees at constant speed, steps as large as the pipes allow
+  EngineReport report() const;  // from each cylinder's last finished cycle
+
+  // ---- readouts ----
+  const EngineSpec& spec() const { return s_; }
+  double theta() const { return theta_; }                          // 0 to 4 pi, cylinder 1 fires at 2 pi
+  double local_angle(int cyl) const;
+  int cylinders() const { return s_.cylinders; }
+  const Cylinder& cylinder(int i) const { return cyl_[size_t(i)]; }
+  Cylinder& cylinder_mut(int i) { return cyl_[size_t(i)]; }
+  double gas_torque() const { return torque_; }                    // N m, gas pressure and piston inertia, this instant
+  double friction_torque() const;                                  // N m, always positive
+  double inlet_flow() const;                                       // kg/s into the mouth
+  int outlets() const { return int(tail_.size()); }
+  double outlet_flow(int k) const;                                 // kg/s out of tailpipe k
+  double outlet_velocity(int k) const;
+  double outlet_density(int k) const;
+  double inlet_velocity() const;
+  double plenum_pressure() const { return vol_[size_t(plenum_)].p; }
+  const CylinderReport& last(int cyl) const { return last_[size_t(cyl)]; }
+  double intake_lift(int cyl) const { return lift_in_[size_t(cyl)]; }
+  double exhaust_lift(int cyl) const { return lift_ex_[size_t(cyl)]; }
+  int cells() const { return net_.cells(); }
+  const PipeNet& net() const { return net_; }
+  const Walls& walls(int cyl) const { return walls_[size_t(cyl)]; }
+  double total_mass() const;
+  uint64_t firings() const { return firings_; }
+  double knock_level() const { return knock_level_; }
+  double ivc_angle(int cyl) const { return ivc_[size_t(cyl)]; }
+  double evo_angle() const { return evo_; }
+  double header_wall_K(int cyl) const { return net_.pipes[size_t(header_[size_t(cyl)])].wall_K; }
+  void set_afr(double afr);
+  double crank_rpm() const { return omega * 60 / (2 * kPi); }
+
+ private:
+  void build(const Grid& g);
+  void set_cams();
+  void end_of_cycle(int cyl);
+  void warm_pipes();
+  EngineSpec s_;
+  std::shared_ptr<const Tables> tab_;
+  Calibration cal_;
+  Ambient amb_;
+  std::shared_ptr<const GasModel> gas_;
+  CrankGeometry geo_;
+  std::shared_ptr<const Chamber> chamber_;
+  PipeNet net_;
+  std::vector<Volume> vol_;
+  Reservoir air_in_, air_out_;
+  std::vector<Cylinder> cyl_;
+  std::vector<Reservoir> cres_;
+  std::vector<Walls> walls_;
+  std::vector<CylinderReport> now_, last_;
+  std::vector<double> fire_, ivc_, spark_, lift_in_, lift_ex_, p_exh_work_;
+  std::vector<int> runner_, header_, secondary_, down_, mid_, tail_, collector_;
+  int duct_ = -1, plenum_ = -1, throttle_vol_ = -1;
+  LiftCurve in_, ex_;
+  double evo_ = 0, cam_rpm_ = -1;
+  double theta_ = 0, torque_ = 0, afr_ = 12.8;
+  double exh_H_ = 0, exh_m_ = 0, T_exh_ = 900, plen_sum_ = 0, col_sum_ = 0, t_cycle_ = 0, p_plen_ = 0, p_col_ = 0;
+  double fuel_injected_ = 0, air_in_kg_ = 0;
+  std::vector<double> pipe_heat_, pipe_Tg_;
+  double knock_level_ = 0, fmep_ = 1e5;
+  uint64_t firings_ = 0;
+};
+
+// Runs an engine at one speed until cycles repeat.
+struct SteadyOptions { double throttle = 1, spark_offset_deg = 0, tolerance = 0.002; int min_cycles = 8, max_cycles = 40; Grid grid; Ambient ambient; };
+EngineReport solve_speed(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, double rpm, const SteadyOptions& o = {}, Engine** keep = nullptr);
+std::vector<EngineReport> sweep(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, const std::vector<double>& rpms, int threads, const SteadyOptions& o = {});
+}  // namespace rl
