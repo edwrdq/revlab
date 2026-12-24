@@ -102,3 +102,5 @@ The F20C has also run live in the window tests. Only its speed and computing loa
 **The constants are frozen here.** See `BLOCKED.md`.
 
 Sources for the flow figures: https://www.k20a.org/threads/flowbench-data-k20a2-head.10689/, https://www.k20a.org/threads/cfm-s-on-a-k20a2-head.64689/, https://honda-tech.com/forums/all-motor-naturally-aspirated-44/worth-porting-k20a-head-1340843/, https://honda-tech.com/forums/honda-s2000-5/k20-f20-power-diff-1773304/page2/, https://www.team-integra.net/threads/is-this-enough-flow-for-my-peak-whp-goal.70816/. Read as search results, not on the pages themselves.
+
+4. Commit ac36949 and later, as part of `./check.sh --long` on fresh clones: physics and constants unchanged since run 3, same result, **198.2 hp at 8250 rpm, 141.6 lb-ft at 6250 rpm.** Every full check runs the F20C again; only a changed result gets a new entry here.
