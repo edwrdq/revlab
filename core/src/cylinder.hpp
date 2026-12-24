@@ -12,13 +12,19 @@ inline constexpr double kDeg = kPi / 180;
 
 struct CrankGeometry {
   double bore_m = 0.086, stroke_m = 0.086, rod_m = 0.139, pin_offset_m = 0, compression = 11, valve_angle_rad = 50 * kDeg;
+  // Gas pressed into the gaps around the piston top and rings, part of the clearance volume. 1.2e-3 bore^3 is 0.76 cm3
+  // at 86 mm, 1.5% of the clearance volume at 11:1; measured engines have 1 to 2% and trap 5 to 9% of the charge there at
+  // peak pressure (M. Namazian and J. B. Heywood, SAE 820088; Heywood ch. 8.3). Estimate, the same rule for every engine.
+  double crevice_ratio = 1.2e-3;
+  double crevice() const { return crevice_ratio * bore_m * bore_m * bore_m; }
   double area() const { return kPi / 4 * bore_m * bore_m; }
   double displacement() const { return area() * stroke_m; }
   double clearance() const { return displacement() / (compression - 1); }
   double drop(double th) const;       // piston travel below its highest point
   double drop_rate(double th) const;  // d drop / d theta
   double drop_accel(double th) const; // second derivative
-  double volume(double th) const { return clearance() + area() * drop(th); }
+  double volume(double th) const { return clearance() + area() * drop(th); }     // all of it
+  double chamber(double th) const { return volume(th) - crevice(); }                // without the crevices
   double mean_piston_speed(double rpm) const { return 2 * stroke_m * rpm / 60; }
 };
 
@@ -45,10 +51,10 @@ class Chamber {
 struct Calibration {
   double turbulence_intensity = 1.0;
   double turbulence_decay = 1.0;
-  double wall_heat = 1.3;
-  double friction_A_Pa = 0.4e5;
-  double friction_C_Pa_s_m = 0.09e5;
-  double valve_discharge = 1.0;
+  double wall_heat = 1.7;
+  double friction_A_Pa = 0.35e5;
+  double friction_C_Pa_s_m = 0.07e5;
+  double valve_discharge = 1.08;
 
   // Friction, S. K. Chen and P. F. Flynn, SAE 650733: FMEP = A + B p_max + C Sp + D Sp^2. Pumping is not in it.
   // B and D are fixed at commonly used values (https://x-engineer.org/mechanical-efficiency-friction-mean-effective-pressure-fmep/).
@@ -76,7 +82,8 @@ class Cylinder {
   void step(double th0, double th1, double dt, bool closed, const Inflow& in, double spark_rad, const Calibration& cal, const Walls& w, double rpm);
 
   // ---- state ----
-  double m[kLumps] = {};          // kg. While burning, what was trapped
+  double m[kLumps] = {};          // kg in the chamber. While burning only the proportions of the fresh side count
+  double mcr[kLumps] = {};        // kg in the crevices, at the temperature of the metal around them
   double p = 1e5, T = 300, U = 0; // pressure, mean temperature, internal energy
   double V = 0;
   bool two_zone = false;
@@ -95,17 +102,23 @@ class Cylinder {
   } cyc;
   void begin_cycle() { cyc = Cycle(); }
 
-  double mass() const { return m[0] + m[1] + m[2]; }
-  double energy() const;           // J, from the present state
-  double u_prime() const { const double M = mass(); return M > 0 && k > 0 ? std::sqrt(2 * k / (3 * M)) : 0; }
-  double burned_fraction() const { return two_zone ? m_b / mass() : 0; }
+  double chamber_mass() const { return two_zone ? M_ : m[0] + m[1] + m[2]; }
+  double crevice_mass() const { return mcr[0] + mcr[1] + mcr[2]; }
+  double mass() const { return chamber_mass() + crevice_mass(); }
+  double energy() const;           // J, chamber and crevices
+  double u_prime() const { const double M = chamber_mass(); return M > 0 && k > 0 ? std::sqrt(2 * k / (3 * M)) : 0; }
+  double burned_fraction() const { return two_zone ? (m_b + burned_cr_) / mass() : 0; }
   bool fuel_burnable() const;
   const GasModel& gas() const { return *gas_; }
   const CrankGeometry& geometry() const { return g_; }
   const Chamber& chamber() const { return *ch_; }
-  GasModel::Mix fresh_mix() const { const double M = mass(); return gas_->mix(m[kFuel] / M, m[kBurned] / M); }
+  GasModel::Mix fresh_mix() const { const double M = m[0] + m[1] + m[2]; return gas_->mix(m[kFuel] / M, m[kBurned] / M); }
 
  private:
+  double crevice_flow(const Walls& w);      // moves gas so the crevices are at chamber pressure; returns heat to the wall, J
+  double M_ = 0;                            // kg in the chamber while burning
+  double T_cr_ = 430, burned_cr_ = 0;       // K, and kg of burned gas in the crevices
+  void burned_lumps(double y[kLumps]) const;
   void ignite_now();
   void merge();
   void step_single(double th0, double th1, double dt, bool closed, const Inflow& in, const Calibration& c, const Walls& w, double rpm);

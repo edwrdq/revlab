@@ -111,7 +111,7 @@ class Engine {
   std::vector<Reservoir> cres_;
   std::vector<Walls> walls_;
   std::vector<CylinderReport> now_, last_;
-  std::vector<double> fire_, ivc_, spark_, lift_in_, lift_ex_, p_exh_work_;
+  std::vector<double> fire_, ivc_, spark_, spark_follow_, lift_in_, lift_ex_, p_exh_work_;
   std::vector<int> runner_, header_, secondary_, down_, mid_, tail_, collector_;
   int duct_ = -1, plenum_ = -1, throttle_vol_ = -1;
   LiftCurve in_, ex_;
@@ -125,7 +125,7 @@ class Engine {
 };
 
 // Runs an engine at one speed until cycles repeat.
-struct SteadyOptions { double throttle = 1, spark_offset_deg = 0, tolerance = 0.002; int min_cycles = 8, max_cycles = 40; Grid grid; Ambient ambient; };
+struct SteadyOptions { double throttle = 1, spark_offset_deg = 0, tolerance = 0.002; int min_cycles = 12, max_cycles = 60; Grid grid; Ambient ambient; };
 EngineReport solve_speed(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, double rpm, const SteadyOptions& o = {}, Engine** keep = nullptr);
 std::vector<EngineReport> sweep(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, const std::vector<double>& rpms, int threads, const SteadyOptions& o = {});
 }  // namespace rl

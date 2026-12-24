@@ -44,6 +44,10 @@ std::string EngineSpec::title() const {
   return b;
 }
 
+// Mufflers of this kind pass gas between chambers through several perforated tubes with more area in total than the
+// inlet pipe: half as much again. Estimate.
+static constexpr double kMufflerPassage = 1.22;
+
 CamSet blend_cam(double pct, double di, double de) {
   // 0 is a mild street cam, 100 a race cam. See DECISIONS.md.
   const double t = std::clamp(pct, 0.0, 100.0) / 100;
@@ -131,9 +135,10 @@ EngineSpec EngineSpec::make(Layout l, int n, double bore, double stroke, double 
   s.exhausts = l != Layout::Inline && n >= 6 ? 2 : 1;
   const double Vsys = Vtot / s.exhausts;
   s.collector_L = 0.12 * Vsys + 0.05;
-  s.pipe_mm = 1500; s.pipe_d_mm = 42 * std::sqrt(std::max(Vsys, 0.4)); s.muffler_L = 6 * std::max(Vsys, 0.5); s.muffler_pipe_mm = 250; s.tail_mm = 500; s.tail_d_mm = 0.95 * s.pipe_d_mm;
+  s.pipe_mm = 1500; s.pipe_d_mm = 42 * std::sqrt(std::max(Vsys, 0.4)); s.muffler_L = 6 * std::max(Vsys, 0.5); s.muffler_pipe_mm = 250; s.tail_mm = 500; s.tail_d_mm = s.pipe_d_mm;
   s.recip_kg = 0.62 * std::pow(bore / 86, 2.6);
   s.inertia_kg_m2 = 0.06 + 0.045 * Vtot;
+  s.muffler_pipe_d_mm = kMufflerPassage * s.pipe_d_mm;
   s.name = s.title();
   return s;
 }
@@ -157,9 +162,10 @@ EngineSpec EngineSpec::from_json(const Json& j) {
     {"runner_mm", &s.runner_mm}, {"runner_d0_mm", &s.runner_d0_mm}, {"runner_d1_mm", &s.runner_d1_mm}, {"plenum_L", &s.plenum_L}, {"throttle_mm", &s.throttle_mm},
     {"duct_mm", &s.duct_mm}, {"duct_d_mm", &s.duct_d_mm}, {"duct_loss", &s.duct_loss}, {"header_d0_mm", &s.header_d0_mm}, {"header_d1_mm", &s.header_d1_mm},
     {"collector_L", &s.collector_L}, {"secondary_mm", &s.secondary_mm}, {"secondary_d_mm", &s.secondary_d_mm}, {"pipe_mm", &s.pipe_mm}, {"pipe_d_mm", &s.pipe_d_mm}, {"pipe_loss", &s.pipe_loss},
-    {"muffler_L", &s.muffler_L}, {"muffler_pipe_mm", &s.muffler_pipe_mm}, {"tail_mm", &s.tail_mm}, {"tail_d_mm", &s.tail_d_mm},
+    {"muffler_L", &s.muffler_L}, {"muffler_pipe_mm", &s.muffler_pipe_mm}, {"muffler_pipe_d_mm", &s.muffler_pipe_d_mm}, {"tail_mm", &s.tail_mm}, {"tail_d_mm", &s.tail_d_mm},
     {"octane", &s.octane}, {"afr", &s.afr}, {"idle_rpm", &s.idle_rpm}, {"redline_rpm", &s.redline_rpm}, {"limit_rpm", &s.limit_rpm}, {"inertia_kg_m2", &s.inertia_kg_m2}, {"recip_kg", &s.recip_kg}};
   for (auto& x : f) *x.v = j.get(x.k, *x.v);
+  if (!j.find("muffler_pipe_d_mm")) s.muffler_pipe_d_mm = kMufflerPassage * s.pipe_d_mm;
   s.intake_valves = int(j.get("intake_valves", double(s.intake_valves))); s.exhaust_valves = int(j.get("exhaust_valves", double(s.exhaust_valves)));
   s.exhausts = int(j.get("exhausts", double(s.exhausts)));
   if (auto* c = j.find("crank_pins_deg")) s.pin_deg = c->numbers();

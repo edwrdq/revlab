@@ -30,7 +30,7 @@ Engine::Engine(EngineSpec spec, std::shared_ptr<const Tables> tables, const Cali
   chamber_ = std::make_shared<Chamber>(geo_);
   for (double a : s_.firing_angles_deg()) fire_.push_back(a * rl::kDeg);
   const size_t n = size_t(s_.cylinders);
-  now_.resize(n); last_.resize(n); walls_.resize(n); cres_.resize(n); spark_.assign(n, NAN); ivc_.assign(n, 0); lift_in_.assign(n, 0); lift_ex_.assign(n, 0); p_exh_work_.assign(n, 0);
+  now_.resize(n); last_.resize(n); walls_.resize(n); cres_.resize(n); spark_.assign(n, NAN); spark_follow_.assign(n, 0); ivc_.assign(n, 0); lift_in_.assign(n, 0); lift_ex_.assign(n, 0); p_exh_work_.assign(n, 0);
   build(grid);
   for (size_t i = 0; i < n; i++) {
     cyl_.emplace_back(geo_, chamber_, tab_);
@@ -69,12 +69,12 @@ void Engine::build(const Grid& g) {
   };
   auto join = [&](int p, int end, Reservoir* r, double cd_in = 1) { net_.pipes[size_t(p)].end[end] = {r, 1.0, 0, 0, cd_in}; };  // 1 m2: wider than any pipe, so the full end is open
   // Entry losses, in velocity heads: 0.5 for a pipe cut square in a box, 0.04 for a well rounded mouth (I. E. Idelchik,
-  // Handbook of Hydraulic Resistance, ch. 3), so cd_in = 1 / (1 + sqrt(K)). A collector's outlet cone lies between.
-  const double square = 0.586, cone = 0.76, rounded = 0.83;
+  // Handbook of Hydraulic Resistance, ch. 3), about 0.15 for the cone of a collector.
+  const double square = entry_cd(0.5), cone = entry_cd(0.15), rounded = entry_cd(0.04);
   // Flanged or not, a pipe mouth behaves as if it were longer by about 0.6 radii (Levine and Schwinger, Phys. Rev. 73, 1948)
   const double mouth = 0.6 * 0.5;
   duct_ = pipe(s_.duct_mm + mouth * s_.duct_d_mm, s_.duct_d_mm, s_.duct_d_mm, g.intake_m * 1.5, amb_.T_K, 0, amb_.T_K, 1.2, s_.duct_loss, 0);
-  join(duct_, 0, &air_in_, rounded); join(duct_, 1, &vol_[size_t(throttle_vol_)].res);
+  join(duct_, 0, &air_in_, rounded); join(duct_, 1, &vol_[size_t(throttle_vol_)].res, cone);
   for (int i = 0; i < n; i++) {
     runner_.push_back(pipe(s_.runner_mm, s_.runner_d0_mm, s_.runner_d1_mm, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3));
     join(runner_.back(), 0, &vol_[size_t(plenum_)].res, rounded);
@@ -87,11 +87,11 @@ void Engine::build(const Grid& g) {
   std::vector<int> goes_to(size_t(n), -1), pair_vol;
   for (int k = 0; k < groups; k++) { pair_vol.push_back(volume(0.4 * s_.collector_L, 850, 1, 750)); for (int c : s_.header_pairs[size_t(k)]) goes_to[size_t(c - 1)] = pair_vol.back(); }
   for (int b = 0; b < banks; b++) collector_.push_back(volume(s_.collector_L, 850, 1, 750));
-  for (int i = 0; i < n; i++) join(header_[size_t(i)], 1, &vol_[size_t(goes_to[size_t(i)] >= 0 ? goes_to[size_t(i)] : collector_[size_t(s_.bank[size_t(i)])])].res);
+  for (int i = 0; i < n; i++) join(header_[size_t(i)], 1, &vol_[size_t(goes_to[size_t(i)] >= 0 ? goes_to[size_t(i)] : collector_[size_t(s_.bank[size_t(i)])])].res, cone);
   for (int k = 0; k < groups; k++) {
     secondary_.push_back(pipe(s_.secondary_mm, s_.secondary_d_mm, s_.secondary_d_mm, g.exhaust_m, 850, 1, 750, 1.3, 0.2, 1.2));
     join(secondary_.back(), 0, &vol_[size_t(pair_vol[size_t(k)])].res, cone);
-    join(secondary_.back(), 1, &vol_[size_t(collector_[size_t(s_.bank[size_t(s_.header_pairs[size_t(k)][0] - 1)])])].res);
+    join(secondary_.back(), 1, &vol_[size_t(collector_[size_t(s_.bank[size_t(s_.header_pairs[size_t(k)][0] - 1)])])].res, cone);
   }
   std::vector<int> m1, m2;
   for (int e = 0; e < s_.exhausts; e++) { m1.push_back(volume(s_.muffler_L * 0.45, 700, 1, 600)); m2.push_back(volume(s_.muffler_L * 0.55, 700, 1, 600)); }
@@ -100,10 +100,10 @@ void Engine::build(const Grid& g) {
   for (int b = 0; b < banks; b++) {
     down_.push_back(pipe(s_.pipe_mm, s_.pipe_d_mm * share, s_.pipe_d_mm * share, g.exhaust_m * 1.5, 800, 1, 650, 1.3, s_.pipe_loss, 1.0));
     join(down_.back(), 0, &vol_[size_t(collector_[size_t(b)])].res, cone);
-    join(down_.back(), 1, &vol_[size_t(m1[size_t(std::min(b, s_.exhausts - 1))])].res);
+    join(down_.back(), 1, &vol_[size_t(m1[size_t(std::min(b, s_.exhausts - 1))])].res, square);
   }
   for (int e = 0; e < s_.exhausts; e++) {
-    mid_.push_back(pipe(s_.muffler_pipe_mm, s_.pipe_d_mm, s_.pipe_d_mm, g.exhaust_m * 1.5, 700, 1, 600, 1.3, 0.3, 1));
+    mid_.push_back(pipe(s_.muffler_pipe_mm, s_.muffler_pipe_d_mm, s_.muffler_pipe_d_mm, g.exhaust_m * 1.5, 700, 1, 600, 1.3, 0.3, 1));
     join(mid_.back(), 0, &vol_[size_t(m1[size_t(e)])].res, square); join(mid_.back(), 1, &vol_[size_t(m2[size_t(e)])].res, square);
     tail_.push_back(pipe(s_.tail_mm + mouth * s_.tail_d_mm, s_.tail_d_mm, s_.tail_d_mm, g.exhaust_m * 1.5, 700, 1, 550, 1.2, 0.2, 1));
     join(tail_.back(), 0, &vol_[size_t(m2[size_t(e)])].res, square); join(tail_.back(), 1, &air_out_, square);
@@ -168,7 +168,7 @@ void Engine::step(double dt) {
         const Inflow none;
         c.step(local_angle(int(i)), local_angle(int(i)), 0, false, none, NAN, cal_, walls_[i], rpm);
       }
-      const double M = c.mass();
+      const double M = c.chamber_mass();
       cres_[i].set(c.p, c.T, c.fresh_mix(), c.m[kFuel] / M, c.m[kBurned] / M);
     }
   }
@@ -222,12 +222,16 @@ void Engine::step(double dt) {
       CylinderReport& q = now_[i];
       q.p_ivc = c.p; q.T_ivc = c.T;
       const double Sp = std::max(geo_.mean_piston_speed(rpm), 0.1);
-      q.K_speed = std::sqrt(2 * c.K / c.mass()) / Sp; q.u_ivc = c.u_prime() / Sp;
+      q.K_speed = std::sqrt(2 * c.K / c.chamber_mass()) / Sp; q.u_ivc = c.u_prime() / Sp;
       if (spark_on && c.fuel_burnable()) {
         double at;
         if (spark_mode == SparkMode::Optimise) {
           const SparkResult b = best_spark(c, a0, evo_, rpm, cal_, walls_[i]);
-          at = b.best; q.mbt_deg = (2 * kPi - b.mbt) / rl::kDeg; q.knock_limited = b.knock_limited;
+          // the search is good to about half a degree; following it slowly keeps that from shaking the cycle
+          double& f = spark_follow_[i];
+          f = f == 0 ? b.best : f + 0.35 * (b.best - f);
+          if (b.knock_limited) f = std::max(f, b.best - 0.5 * rl::kDeg);
+          at = f; q.mbt_deg = (2 * kPi - b.mbt) / rl::kDeg; q.knock_limited = b.knock_limited;
         } else at = 2 * kPi - spark_deg * rl::kDeg;
         at -= spark_offset_deg * rl::kDeg;
         spark_[i] = std::max(at, a1);
@@ -338,16 +342,25 @@ EngineReport solve_speed(const EngineSpec& s, std::shared_ptr<const Tables> t, c
   auto e = std::make_unique<Engine>(s, std::move(t), c, o.grid, o.ambient);
   e->omega = rpm / 60 * 2 * kPi; e->throttle = o.throttle; e->spark_offset_deg = o.spark_offset_deg;
   double prev = 0;
-  int calm = 0, k = 0;
+  int k = 0;
   EngineReport r;
+  std::vector<EngineReport> tail;
   for (k = 1; k <= o.max_cycles; k++) {
     e->run_cycle();
     r = e->report();
     const double d = std::fabs(r.imep_Pa - prev) / std::max(std::fabs(r.imep_Pa), 1e4);
     prev = r.imep_Pa; r.settle = d;
-    calm = d < o.tolerance ? calm + 1 : 0;
-    if (k >= o.min_cycles && calm >= 3) break;
+    tail.push_back(r);
+    if (tail.size() > 6) tail.erase(tail.begin());
+    // Settled when the last six cycles all lie within the tolerance of each other. Comparing neighbours only is not
+    // enough: a slow drift of metal temperature or a late change of the wave pattern slips through.
+    double lo = 1e99, hi = -1e99;
+    for (auto& x : tail) { lo = std::min(lo, x.imep_Pa); hi = std::max(hi, x.imep_Pa); }
+    if (k >= o.min_cycles && tail.size() == 6 && hi - lo < 1.5 * o.tolerance * std::max(std::fabs(r.imep_Pa), 1e4)) break;
   }
+  // Pipe waves can take two or three cycles to repeat. The answer is the mean of the last six.
+  auto mean = [&](double EngineReport::*f) { double s = 0; for (auto& x : tail) s += x.*f; r.*f = s / double(tail.size()); };
+  for (auto f : {&EngineReport::torque_Nm, &EngineReport::power_W, &EngineReport::imep_Pa, &EngineReport::pmep_Pa, &EngineReport::fmep_Pa, &EngineReport::bmep_Pa, &EngineReport::ve, &EngineReport::bte, &EngineReport::p_max_Pa, &EngineReport::T_exhaust_K, &EngineReport::residual, &EngineReport::NO_ppm, &EngineReport::p_collector_Pa, &EngineReport::p_plenum_Pa, &EngineReport::spark_deg, &EngineReport::mbt_deg}) mean(f);
   r.cycles = std::min(k, o.max_cycles);
   if (keep) *keep = e.release();
   return r;

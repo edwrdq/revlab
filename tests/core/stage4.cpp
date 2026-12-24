@@ -184,3 +184,42 @@ TEST(4, "Cost") {
   note("%d cells in 8 pipes: %.1f ns per cell and step, ends included", n.cells(), s / N / n.cells() * 1e9);
   check_max("pipe update cost", s / N / n.cells() * 1e9, 200, " ns per cell");
 }
+
+TEST(4, "Entry loss") {
+  const GasModel g(1.0);
+  for (double K : {0.0, 0.15, 0.5}) {
+    PipeNet n(g);
+    n.add(smooth(0.3, .05, .05), 0.01);
+    Reservoir a, b; a.set(1.05e5, 300, g.mix(0, 0), 0, 0); b.set(1e5, 300, g.mix(0, 0), 0, 0);
+    n.pipes[0].end[0] = {&a, 1, 0, 0, entry_cd(K)}; n.pipes[0].end[1] = {&b, 1, 0, 0, 1};
+    n.fill(0, 1e5, 300, 0, 0); n.finish();
+    for (double t = 0; t < 0.5;) { const double dt = n.max_dt(0.8); n.step(dt); t += dt; }
+    const double q = 0.5 * n.density(0, 15) * std::pow(n.velocity(0, 15), 2);
+    char w[64];
+    snprintf(w, sizeof w, "K = %.2f: drop from rest in velocity heads, less 1 + K", K);
+    check_max(w, std::fabs((1.05e5 - n.pressure(0, 15)) / q - (1 + K)), 0.05);
+  }
+}
+
+// A pipe full of gas at rest is opened to a low pressure. The exact answer is a centred expansion fan: the end face goes
+// to the outside pressure, or to sonic flow if that comes first, and stays there until the wave returns.
+TEST(4, "Strong outflow") {
+  const GasModel g(1.0);
+  for (double ratio : {1.1, 1.5, 1.8, 2.5, 5.0}) {
+    PipeNet n(g);
+    const double L = 0.5, dx = 0.01, p0 = ratio * 1e5, T0 = 900;
+    n.add(smooth(L, .04, .04), dx);
+    Reservoir b; b.set(1e5, T0, g.mix(0, 1), 0, 1);
+    n.pipes[0].end[1] = {&b, 1, 0, 0, 1};
+    n.fill(0, p0, T0, 0, 1); n.finish();
+    const auto m = g.mix(0, 1);
+    const double cp = (m.enthalpy(T0 + 1) - m.enthalpy(T0 - 1)) / 2, k = cp / (cp - m.R), c0 = std::sqrt(k * m.R * T0), rho0 = p0 / (m.R * T0);
+    const double a = std::max(std::pow(1 / ratio, (k - 1) / (2 * k)), 2 / (k + 1));   // sound speed at the face over c0
+    const double flux = rho0 * std::pow(a, 2 / (k - 1)) * 2 / (k - 1) * (1 - a) * c0, end = 1.5 * L / c0;
+    double t = 0, out = 0;
+    while (t < end) { const double dt = std::min(n.max_dt(0.8), end - t + 1e-15); n.step(dt); out += n.pipes[0].end[1].mdot * dt; t += dt; }
+    char w[80];
+    snprintf(w, sizeof w, "pressure ratio %.1f: mass out of an open end against the exact fan", ratio);
+    check_max(w, 100 * std::fabs(out / (flux * n.area(0, 50) * end) - 1), 3.0, "%");
+  }
+}

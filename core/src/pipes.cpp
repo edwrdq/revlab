@@ -264,17 +264,23 @@ void PipeNet::boundaries(double dt) {
   for (Pipe& q : pipes) for (int s = 0; s < 2; s++) end_flux(q, s, dt);
 }
 
-// The state at the end face lies on the outgoing characteristic of the last cell, p + rho c u = const, and its flow
-// is what the orifice passes. The root is unique because one falls and the other rises with the face velocity.
+// The state at the end face is joined to the last cell by an isentropic wave: u + 2 c / (g - 1) keeps its value. With
+// s = (u_cell - u_face) / c, both pressure and density are powers of 1 + (g - 1) s / 2; these are their series.
+// They are within 1% for -0.9 < s < 0.6, which covers everything from sonic outflow to a closing valve.
+static inline double wave_p(double g, double s) { return std::max(1 + g * s * (1 + (g + 1) * s * (0.25 + s * (1.0 / 12 + (3 - g) / 96 * s))), 0.02); }
+static inline double wave_r(double g, double s) { return std::max(1 + s * (1 + (3 - g) * s * (0.25 + (2 - g) / 12 * s)), 0.05); }
+
+// The flow through the face is what the orifice passes. Going out, the face speed is searched only up to the speed of
+// sound: beyond it the flow per area falls again and the search would find a false answer.
 void PipeNet::end_flux(Pipe& q, int side, double dt) {
   const int cell = side ? q.first + q.n - 1 : q.first;
   const size_t face = size_t(side ? cell + 1 : cell), ci = size_t(cell);
   const double sgn = side ? 1 : -1, A = Af_[face];
   double r, u, p, yf, yb;
   face_state(cell, side, r, u, p, yf, yb);
-  const double un = u * sgn, g = g_[ci], c = std::sqrt(g * p / r), Z = r * c, ic2 = 1 / (c * c);
+  const double un = u * sgn, g = g_[ci], c = std::sqrt(g * p / r);
   End& e = q.end[side];
-  const double p_wall = std::max(p + Z * un, 0.05 * p);
+  const double p_wall = p * wave_p(g, un / c);
   auto put = [&](double mdotA, double pf, double uf, double H, double y1, double y2) {  // per area, outward
     F_[0][face] = mdotA * sgn; F_[1][face] = pf + mdotA * uf; F_[2][face] = H * sgn; F_[3][face] = mdotA * y1 * sgn; F_[4][face] = mdotA * y2 * sgn;
   };
@@ -284,18 +290,17 @@ void PipeNet::end_flux(Pipe& q, int side, double dt) {
   const double sr = std::min(e.area_eff / A, 1.0);
   if (p_wall > res.p) {  // out of the pipe
     const NozzleGamma ng = nozzle_gamma(g);
-    const double Rm = p / (r * T_[ci]) * T_[ci] / T_[ci];  // gas constant of the face gas
-    (void)Rm;
-    double lo = 0, hi = c * 1.5;  // face velocity
-    hi = std::min(hi, (p_wall - 0.05 * p) / Z);
-    double pf = 0, rf = 0, G = 0;
+    // sonic face: u = c_face, so 1 + (g - 1) s / 2 = m - s with m = un / c
+    const double m = un / c, us = m >= 1 ? un : c * (m - (m - 1) * 2 / (g + 1));
+    double lo = 0, hi = us, pf = 0, rf = 0, G = 0;
     auto eval = [&](double uf) {
-      pf = p + Z * (un - uf); rf = std::max(r + (pf - p) * ic2, 0.1 * r); G = rf * uf;
+      const double s = m - uf / c;
+      pf = p * wave_p(g, s); rf = r * wave_r(g, s); G = rf * uf;
       const double M2 = uf * uf * rf / (g * pf), p0 = pf * (1 + 0.5 * g * M2 * (1 + 0.25 * M2)), a02 = pf / rf * (1 + 0.5 * (g - 1) * M2);  // R T0
       return G - sr * p0 / std::sqrt(a02) * nozzle_psi(res.p / p0, ng);
     };
     double fl = eval(lo), fh = eval(hi), uf = std::clamp(un, lo, hi);
-    if (fh < 0) uf = hi;
+    if (fh <= 0) uf = hi;  // sonic at the face
     else for (int i = 0; i < 40; i++) {
       const double f = eval(uf);
       if (f < 0) { lo = uf; fl = f; } else { hi = uf; fh = f; }
@@ -319,25 +324,27 @@ void PipeNet::end_flux(Pipe& q, int side, double dt) {
   } else {  // into the pipe
     const NozzleGamma ng = nozzle_gamma(res.gamma);
     const double G0 = sr * e.cd_in * res.p / std::sqrt(res.R * res.T), cp = res.gamma / (res.gamma - 1) * res.R;
-    double lo = std::max(p_wall, 0.0), hi = res.p, G = 0, uf = 0, rf = 0;
-    auto eval = [&](double pf) {  // rises with pf
-      uf = (pf - p) / Z - un;  // inward speed
+    // searched in s, from the closed end to where the face would be at reservoir pressure (the series lies above 1 + g s)
+    double lo = un / c, hi = std::max((res.p / p - 1) / g, lo), G = 0, uf = 0, rf = 0, pf = 0;
+    auto eval = [&](double s) {  // rises with s
+      uf = s * c - un;  // inward speed
+      pf = p * wave_p(g, s);
       const double Tf = std::max(res.T - 0.5 * uf * uf / cp, 0.4 * res.T);
       rf = pf / (res.R * Tf);
       G = G0 * nozzle_psi(pf / res.p, ng);
       return rf * uf - G;
     };
-    double fl = eval(lo), fh = eval(hi), pf = e.last_p > lo && e.last_p < hi ? e.last_p : 0.5 * (lo + hi);
+    double fl = eval(lo), fh = eval(hi), s = e.last_s > lo && e.last_s < hi ? e.last_s : 0.5 * (lo + hi);
     for (int i = 0; i < 40; i++) {
-      const double f = eval(pf);
-      if (f < 0) { lo = pf; fl = f; } else { hi = pf; fh = f; }
-      double np = fh > fl ? lo - fl * (hi - lo) / (fh - fl) : 0.5 * (lo + hi);
-      if (i % 3 == 2) np = 0.5 * (lo + hi);
-      if (std::fabs(np - pf) < 1e-8 * res.p || hi - lo < 1e-8 * res.p) { pf = np; break; }
-      pf = np;
+      const double f = eval(s);
+      if (f < 0) { lo = s; fl = f; } else { hi = s; fh = f; }
+      double ns = fh > fl ? lo - fl * (hi - lo) / (fh - fl) : 0.5 * (lo + hi);
+      if (i % 3 == 2) ns = 0.5 * (lo + hi);
+      if (std::fabs(ns - s) < 1e-8 || hi - lo < 1e-8) { s = ns; break; }
+      s = ns;
     }
-    eval(pf);
-    e.last_p = pf;
+    eval(s);
+    e.last_s = s;
     const double H = G * res.h;
     put(-G, pf, -uf, -H, res.yf, res.yb);
     const double k = A * dt;

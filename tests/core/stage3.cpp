@@ -75,6 +75,7 @@ TEST(3, "Chamber geometry") {
 
 TEST(3, "Motored compression") {
   Rig r;
+  r.g.crevice_ratio = 0;  // crevices cool the gas they take in, so "no heat loss" means none of them either
   Calibration c; c.wall_heat = 0;
   for (double phi : {0.0, 1.0}) {
     Cylinder z = r.charge(3000, phi, 0);
@@ -94,18 +95,19 @@ TEST(3, "Energy and mass balance") {
   Rig r;
   for (double phi : {0.8, 1.0, 1.2}) for (double step : {0.25, 1.0}) {
     Cylinder z = r.charge(3000, phi, 0.05);
-    const double U0 = z.U, M0 = z.mass(), fuel = z.m[kFuel];
+    const double U0 = z.energy(), M0 = z.mass(), fuel = z.m[kFuel];
     r.run(z, 3000, kTdc - 25 * kDeg, step, [](double) {}, r.cal);
     // measure the end state from its temperatures and composition, not from the running total
     BurnedTable::Slice s; r.tab->burned.slice(z.phi_cyl, s);
     const auto b = s.state(z.T_b, z.p);
-    const double mu = M0 - z.m_b, U1 = z.m_b * b.u + (mu > 0 ? mu * (z.h_u - z.fresh_mix().R * z.T_u) : 0);
+    const double mcr = z.crevice_mass(), mu = z.chamber_mass() - z.m_b, Ucr = z.energy() - z.U;
+    const double U1 = z.m_b * b.u + (mu > 0 ? mu * (z.h_u - z.fresh_mix().R * z.T_u) : 0) + Ucr;
     char w[96];
     snprintf(w, sizeof w, "phi %.1f, %.2f degree steps: work + heat + energy change over fuel energy", phi, step);
     check_max(w, 100 * std::fabs(U1 - U0 + z.cyc.work_J + z.cyc.heat_J) / (fuel * 44.3e6), 0.1, "%");
     snprintf(w, sizeof w, "phi %.1f, %.2f degree steps: mass from volumes and temperatures", phi, step);
     // mass as pressure, volume and temperature give it, zone by zone
-    const double Vu = mu > 0 ? mu * z.fresh_mix().R * z.T_u / z.p : 0, m_pvt = z.p * (z.V - Vu) / (b.R * z.T_b) + mu;
+    const double Vu = mu > 0 ? mu * z.fresh_mix().R * z.T_u / z.p : 0, m_pvt = z.p * (z.V - Vu) / (b.R * z.T_b) + mu + mcr;
     const double M1 = z.mass();
     check_max(w, std::max(std::fabs(m_pvt / M0 - 1), std::fabs(M1 / M0 - 1)), 1e-10);
     z.step(r.evo, r.evo + 1e-3, 1e-6, false, Inflow(), NAN, r.cal, Walls(), 3000);  // valve opens, nothing flows yet

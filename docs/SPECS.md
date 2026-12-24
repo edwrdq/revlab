@@ -24,7 +24,7 @@ Values marked **estimate** were chosen by the reasoning beside them, before the 
 | Throttle | 62 mm | **estimate** from the common size for this car |
 | Inlet duct | 500 mm × 70 mm, one extra velocity head for filter and box | **estimate** |
 | Header | 4-2-1, 380 mm with port, 37 to 41 mm, then 350 mm × 47 mm | **estimate**: 37 mm has the area of two 0.87 × 30 mm throats; lengths fit in front of a transverse engine |
-| Exhaust | 2.0 m × 54 mm with 2.5 velocity heads for the catalyst and bends, 14 L muffler, 500 mm × 50 mm tail | **estimate**: 57 mm tube, common for this power |
+| Exhaust | 2.0 m × 54 mm with 2.5 velocity heads for the catalyst and bends,  14 L muffler with 1.5 times the pipe area between its chambers, 500 mm × 54 mm tail | **estimate**: 57 mm tube right through, common for this power |
 | Rotating inertia, reciprocating mass | 0.15 kg m², 0.55 kg per cylinder | **estimate** |
 
 ## Honda F20C (2001 to 2002 S2000, US)
@@ -44,7 +44,7 @@ Values marked **estimate** were chosen by the reasoning beside them, before the 
 | Intake runner with port | 300 mm, 48 to 44 mm | **estimate**: shorter than the K20A2 for the higher speed; 44 mm has the area of two 0.87 × 36 mm throats |
 | Plenum, throttle, duct | 3.0 L, 62 mm, 450 mm × 72 mm | **estimate** |
 | Header | 4-2-1, 400 mm with port, 38 to 42 mm, then 350 mm × 48 mm | **estimate**: as the K20A2, scaled with the exhaust valve |
-| Exhaust | 2.0 m × 60 mm, 2.5 velocity heads, 18 L muffler, 500 mm × 56 mm tail | **estimate**: 63.5 mm tube for 20% more flow |
+| Exhaust | 2.0 m × 60 mm, 2.5 velocity heads, 18 L muffler with 1.5 times the pipe area between its chambers, 500 mm × 60 mm tail | **estimate**: 63.5 mm tube for 20% more flow |
 | Fuel, mixture | 96 RON, 12.8 | as the K20A2 |
 | Rotating inertia, reciprocating mass | 0.13 kg m², 0.54 kg per cylinder | **estimate** |
 

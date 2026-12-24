@@ -35,7 +35,7 @@ struct EngineSpec {
   std::vector<std::vector<int>> header_pairs;  // 4-2-1: groups that join first, cylinder numbers from 1
   double secondary_mm = 0, secondary_d_mm = 0;
   double pipe_mm = 0, pipe_d_mm = 0, pipe_loss = 2.5;  // collector to muffler, catalyst included as loss
-  double muffler_L = 0, muffler_pipe_mm = 0, tail_mm = 0, tail_d_mm = 0;
+  double muffler_L = 0, muffler_pipe_mm = 0, muffler_pipe_d_mm = 0, tail_mm = 0, tail_d_mm = 0;  // muffler_pipe: all passages between its chambers as one
   int exhausts = 1;               // 2: each bank has its own system
   // running
   double octane = 95, afr = 12.8, idle_rpm = 850, redline_rpm = 8000, limit_rpm = 8400;
