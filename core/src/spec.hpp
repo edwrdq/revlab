@@ -42,6 +42,7 @@ struct EngineSpec {
   double inertia_kg_m2 = 0, recip_kg = 0;
 
   double displacement_m3() const;
+  double cycle_deg() const { return 720; }  // turns of the output shaft until the engine repeats itself
   std::vector<double> firing_angles_deg() const;  // crank angle at which each cylinder fires, cylinder 1 at 0. Throws if the crank can't do the order.
   std::vector<double> firing_intervals_deg() const;
   std::string title() const;

@@ -26,6 +26,14 @@ static double table(const std::vector<std::pair<double, double>>& t, double x) {
   return t.back().second;
 }
 
+// Normal deviates from a small generator (splitmix64, public domain, S. Vigna) by the sum of twelve uniform numbers, which
+// also ends the tails at six deviations.
+static double normal(uint64_t& s) {
+  double t = -6;
+  for (int i = 0; i < 12; i++) { uint64_t z = (s += 0x9e3779b97f4a7c15u); z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9u; z = (z ^ (z >> 27)) * 0x94d049bb133111ebu; t += double((z ^ (z >> 31)) >> 11) * 0x1p-53; }
+  return t;
+}
+
 Engine::Engine(EngineSpec spec, std::shared_ptr<const Tables> tables, const Calibration& cal, const Grid& grid, const Ambient& amb)
     : s_(std::move(spec)), tab_(std::move(tables)), cal_(cal), amb_(amb), gas_(std::make_shared<GasModel>(14.7 / s_.afr)), net_(*gas_, grid.single) {
   afr_ = s_.afr;
@@ -35,7 +43,14 @@ Engine::Engine(EngineSpec spec, std::shared_ptr<const Tables> tables, const Cali
   for (double a : s_.firing_angles_deg()) fire_.push_back(a * rl::kDeg);
   const size_t n = size_t(s_.cylinders);
   now_.resize(n); last_.resize(n); walls_.resize(n); cres_.resize(n); spark_.assign(n, NAN); spark_follow_.assign(n, 0); ivc_.assign(n, 0); lift_in_.assign(n, 0); lift_ex_.assign(n, 0); p_exh_work_.assign(n, 0);
-  live_ = grid.single; build(grid);
+  live_ = grid.single; scatter_ = grid.scatter;
+  own_.resize(n);
+  if (scatter_.seed) for (size_t i = 0; i < n; i++) {
+    Own& o = own_[i];
+    o.rng = uint64_t(scatter_.seed) << 32 | i;
+    o.burn = std::exp(scatter_.cylinder_burn * normal(o.rng)); o.valve = 1 + scatter_.cylinder_valve * normal(o.rng); o.fuel = 1 + scatter_.cylinder_fuel * normal(o.rng);
+  }
+  build(grid);
   for (size_t i = 0; i < n; i++) {
     cyl_.emplace_back(geo_, chamber_, tab_);
     cyl_[i].set_gas(gas_);
@@ -91,6 +106,14 @@ void Engine::build(const Grid& g) {
   const double share = banks > s_.exhausts ? 1 / std::sqrt(2.0) : 1;
   const int G = n > 1 ? 2 : 1, half = n - n / 2;
   runner_.resize(size_t(n)); header_.resize(size_t(n)); secondary_.resize(size_t(groups)); down_.resize(size_t(banks)); mid_.resize(size_t(s_.exhausts)); tail_.resize(size_t(s_.exhausts));
+  // Ports sit a cylinder pitch apart (1.15 bores, estimate) and the collector is at the rear end of the bank. Bends make up
+  // most of the difference in distance, not all of it.
+  auto reach = [&](int i) {
+    if (!scatter_.seed) return 0.0;
+    int before = 0, in_bank = 0;
+    for (int j = 0; j < n; j++) if (s_.bank[size_t(j)] == s_.bank[size_t(i)]) { in_bank++; before += j < i; }
+    return scatter_.header_reach * 1.15 * s_.bore_mm * (0.5 * (in_bank - 1) - before);
+  };
   std::vector<size_t> cuts;
   for (int k = 0; k < G; k++) {
     Group q; q.first = k ? half : 0; q.last = k || G == 1 ? n : half; q.pipe0 = net_.pipes.size();
@@ -103,7 +126,7 @@ void Engine::build(const Grid& g) {
       net_.pipes[size_t(r)].end[1].own = true;
     }
     for (int i = q.first; i < q.last; i++) {
-      const int h = header_[size_t(i)] = pipe(s_.header_mm, s_.header_d0_mm, s_.header_d1_mm, g.exhaust_m, 900, 1, 750, 1.4, 0.3, 1.4);
+      const int h = header_[size_t(i)] = pipe(s_.header_mm + reach(i), s_.header_d0_mm, s_.header_d1_mm, g.exhaust_m, 900, 1, 750, 1.4, 0.3, 1.4);
       net_.pipes[size_t(h)].end[0] = {&cres_[size_t(i)], 0, 0, 0, 1};
       net_.pipes[size_t(h)].end[0].own = true;
       join(h, 1, &vol_[size_t(goes_to[size_t(i)] >= 0 ? goes_to[size_t(i)] : collector_[size_t(s_.bank[size_t(i)])])].res, cone);
@@ -115,19 +138,19 @@ void Engine::build(const Grid& g) {
       join(p, 1, &vol_[size_t(collector_[size_t(s_.bank[size_t(s_.header_pairs[size_t(j)][0] - 1)])])].res, cone);
     }
     for (int b = 0; b < banks; b++) if (b * G / banks == k) {
-      const int p = down_[size_t(b)] = pipe(s_.pipe_mm + mouth * s_.pipe_d_mm * share, s_.pipe_d_mm * share, s_.pipe_d_mm * share, g.exhaust_m * 1.5, 800, 1, 650, 1.3, s_.pipe_loss, 1.0);
+      const int p = down_[size_t(b)] = pipe(s_.pipe_mm * (scatter_.seed && b ? 1 + scatter_.bank_pipe : 1) + mouth * s_.pipe_d_mm * share, s_.pipe_d_mm * share, s_.pipe_d_mm * share, g.exhaust_m * 1.5, 800, 1, 650, 1.3, s_.pipe_loss, 1.0);
       join(p, 0, &vol_[size_t(collector_[size_t(b)])].res, cone);
       merges_.push_back({collector_[size_t(b)], p});
       join(p, 1, &vol_[size_t(m1[size_t(std::min(b, s_.exhausts - 1))])].res, square);
     }
     if (k == G - 1) {
-      duct_ = pipe(s_.duct_mm + mouth * s_.duct_d_mm, s_.duct_d_mm, s_.duct_d_mm, g.intake_m * 1.5, amb_.T_K, 0, amb_.T_K, 1.2, s_.duct_loss, 0);
+      duct_ = pipe(s_.duct_mm + (live_ ? 0 : mouth) * s_.duct_d_mm, s_.duct_d_mm, s_.duct_d_mm, g.duct_m > 0 ? g.duct_m : g.intake_m * 1.5, amb_.T_K, 0, amb_.T_K, 1.2, s_.duct_loss, 0);
       join(duct_, 0, &air_in_, rounded); join(duct_, 1, &vol_[size_t(throttle_vol_)].res, cone);
     }
     for (int e = 0; e < s_.exhausts; e++) if (e * G / s_.exhausts == k) {
       const int m = mid_[size_t(e)] = pipe(s_.muffler_pipe_mm + 2 * mouth * s_.muffler_pipe_d_mm, s_.muffler_pipe_d_mm, s_.muffler_pipe_d_mm, g.exhaust_m * 1.5, 700, 1, 600, 1.3, 0.3, 1);
       join(m, 0, &vol_[size_t(m1[size_t(e)])].res, square); join(m, 1, &vol_[size_t(m2[size_t(e)])].res, square);
-      const int t = tail_[size_t(e)] = pipe(s_.tail_mm + 2 * mouth * s_.tail_d_mm, s_.tail_d_mm, s_.tail_d_mm, g.exhaust_m * 1.5, 700, 1, 550, 1.2, 0.2, 1);
+      const int t = tail_[size_t(e)] = pipe(s_.tail_mm + (live_ ? 1 : 2) * mouth * s_.tail_d_mm, s_.tail_d_mm, s_.tail_d_mm, g.tail_m > 0 ? g.tail_m : g.exhaust_m * 1.5, 700, 1, 550, 1.2, 0.2, 1);
       join(t, 0, &vol_[size_t(m2[size_t(e)])].res, square); join(t, 1, live_ ? &mouth_[size_t(e)] : &air_out_, square);
     }
   }
@@ -144,6 +167,8 @@ void Engine::build(const Grid& g) {
   const auto all = merges_;
   merges_.clear();
   for (const Merge& m : all) { const int u = user[size_t(m.vol)]; (u >= 0 && size_t(m.pipe) >= group_[size_t(u)].pipe0 && size_t(m.pipe) < group_[size_t(u)].pipe1 ? group_[size_t(u)].merges : merges_).push_back(m); }
+  // The live engine's mouths feel the air they set in motion, so their extra length is not part of the pipe.
+  if (live_) { net_.pipes[size_t(duct_)].end[0].mouth_m = 0.5e-3 * s_.duct_d_mm; for (int t : tail_) net_.pipes[size_t(t)].end[1].mouth_m = 0.5e-3 * s_.tail_d_mm; }
   net_.finish(cuts);
   task_.resize(size_t(n));
   pipe_heat_.assign(net_.pipes.size(), 0); pipe_Tg_.assign(net_.pipes.size(), 0);
@@ -186,7 +211,7 @@ void Engine::take_state(const Engine& o) {
   omega = o.omega; throttle = o.throttle; idle_air = o.idle_air; fuel_on = o.fuel_on; spark_on = o.spark_on; spark_mode = o.spark_mode; spark_deg = o.spark_deg; spark_offset_deg = o.spark_offset_deg;
   net_.take_state(o.net_); mouth_ = o.mouth_;
   for (size_t i = 0; i < vol_.size(); i++) vol_[i] = o.vol_[i];
-  for (size_t i = 0; i < cyl_.size(); i++) { cyl_[i] = o.cyl_[i]; cres_[i] = o.cres_[i]; walls_[i] = o.walls_[i]; now_[i] = o.now_[i]; last_[i] = o.last_[i]; ivc_[i] = o.ivc_[i]; spark_[i] = o.spark_[i]; spark_follow_[i] = o.spark_follow_[i]; lift_in_[i] = o.lift_in_[i]; lift_ex_[i] = o.lift_ex_[i]; p_exh_work_[i] = o.p_exh_work_[i]; }
+  for (size_t i = 0; i < cyl_.size(); i++) { cyl_[i] = o.cyl_[i]; own_[i] = o.own_[i]; cres_[i] = o.cres_[i]; walls_[i] = o.walls_[i]; now_[i] = o.now_[i]; last_[i] = o.last_[i]; ivc_[i] = o.ivc_[i]; spark_[i] = o.spark_[i]; spark_follow_[i] = o.spark_follow_[i]; lift_in_[i] = o.lift_in_[i]; lift_ex_[i] = o.lift_ex_[i]; p_exh_work_[i] = o.p_exh_work_[i]; }
   in_ = o.in_; ex_ = o.ex_; evo_ = o.evo_; cam_rpm_ = o.cam_rpm_; theta_ = o.theta_; torque_ = o.torque_; T_exh_ = o.T_exh_; p_plen_ = o.p_plen_; p_col_ = o.p_col_; knock_level_ = o.knock_level_; fmep_ = o.fmep_;
 }
 double Engine::total_mass() const {
@@ -206,8 +231,8 @@ void Engine::step_group(int g, double dt) {
     double a = local_angle(int(i)) + 0.5 * dth;
     if (a >= 4 * kPi) a -= 4 * kPi;
     lift_in_[i] = in_.at(a); lift_ex_[i] = ex_.at(a);
-    net_.pipes[size_t(runner_[i])].end[1].area_eff = lift_in_[i] > 0 ? s_.intake_valves * valve_area(lift_in_[i], Di, cal_.valve_discharge) : 0;
-    net_.pipes[size_t(header_[i])].end[0].area_eff = lift_ex_[i] > 0 ? s_.exhaust_valves * valve_area(lift_ex_[i], De, cal_.valve_discharge) : 0;
+    net_.pipes[size_t(runner_[i])].end[1].area_eff = lift_in_[i] > 0 ? s_.intake_valves * valve_area(lift_in_[i], Di, cal_.valve_discharge) * own_[i].valve : 0;
+    net_.pipes[size_t(header_[i])].end[0].area_eff = lift_ex_[i] > 0 ? s_.exhaust_valves * valve_area(lift_ex_[i], De, cal_.valve_discharge) * own_[i].valve : 0;
     Cylinder& c = cyl_[i];
     if (lift_in_[i] > 0 || lift_ex_[i] > 0) {
       if (c.two_zone) {  // the exhaust valve is opening on the last of the burn: join the zones first
@@ -220,7 +245,7 @@ void Engine::step_group(int g, double dt) {
   }
   // ---- fuel: the injector keeps the air next to the intake valve at the set mixture ----
   if (fuel_on) for (size_t i = size_t(q.first); i < size_t(q.last); i++) {
-    const double far = 1 / afr_;
+    const double far = own_[i].fuel / afr_;
     if (lift_in_[i] <= 0) continue;
     const int p = runner_[i], nc = net_.pipes[size_t(p)].n;
     for (int k = std::max(0, nc - 3); k < nc; k++) {
@@ -255,6 +280,7 @@ void Engine::step_group(int g, double dt) {
       w.p_ivc = c.p; w.T_ivc = c.T;
       const double Sp = std::max(geo_.mean_piston_speed(rpm), 0.1);
       w.K_speed = std::sqrt(2 * c.K / c.chamber_mass()) / Sp; w.u_ivc = c.u_prime() / Sp;
+      if (scatter_.seed) c.burn_factor = own_[i].burn * std::exp(scatter_.cycle_burn * normal(own_[i].rng));
       if (spark_on && c.fuel_burnable()) {
         double at;
         if (spark_mode == SparkMode::Optimise) {

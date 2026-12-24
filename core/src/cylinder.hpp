@@ -91,6 +91,7 @@ class Cylinder {
   // For the live engine, whose steps are fixed and short: the flame grows in the rest of the step the spark falls in, and
   // searches stop at an error of 1e-8 or so. Solve keeps the scheme it was calibrated with.
   bool live = false;
+  double burn_factor = 1;  // this burn's turbulence over the mean one's
   bool burning() const { return two_zone && m_b < M_; }  // some of the charge is still unburned
   double m_b = 0, m_e = 0, T_u = 0, T_b = 0, h_u = 0, H_b = 0, V_b = 0;
   double K = 0, k = 0;            // J, mean flow and turbulence energy

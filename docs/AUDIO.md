@@ -62,3 +62,83 @@ On the real desktop with nothing else busy: no gaps, but single blocks up to 124
 4. **Crackle: the sound source has a real fault.** One jump for every time the flow in the tailpipe turns round: 58 jumps for 58 reversals per second (V8, 3500 rpm), 60 for 63 (V8 idle), 100 for 100 (V12 near idle). The source was d(mass flow)/dt. Exhaust leaves at 0.38 kg/m³ and air comes back at 1.16, so with the speed of the gas perfectly smooth the slope of the mass flow changes 2.8 times from one sample to the next. The outside air doesn't feel mass, it feels the volume pushed into it. No clipping anywhere.
 5. **Aliasing and lines that don't belong.** With a repeatable engine (fixed spark search), folded harmonics are at -41 dB (flat-4, 3250 rpm), -43 dB (V8, 3500), -52 dB (V8, 7003), -45 dB (V12, 4101) and -56 dB (V12, 8199); the other engines are at -60 or below. The worst ones are the speeds with flow reversal: a kink holds harmonics without end, and those above 24 kHz fold back. The V12 at 4101 rpm also has a line at 55 Hz, -18 dB: on the coarsest grid its cycles don't settle (96% alike).
 6. **Saw synth.** 95.6% (4100 rpm) and 100.0% (8200 rpm) of the V12's energy lies at multiples of one bank's firing rate, and each cycle is the same as the last to 0.0001 to 0.01%. All 12 cylinders and headers are identical, so what is left is one evenly spaced series of lines, which is what a saw oscillator makes. The V8 has only 3 to 24% there, thanks to its uneven banks. The coarsest grid also takes 6.5 dB out of 500 to 1000 Hz and 9 dB out of 1000 to 2000 Hz at 4100 rpm.
+
+## 2. What was done
+
+### Stutter and crackle
+
+- The sound thread allocates nothing, takes no lock and reads no file. The spark search works on memory set aside at the start, and pictures pass through three buffers without a lock.
+- Pipe cells are in single precision and vectorised, pipe ends are solved four at a time, and two threads share the pipes. The V12 at redline takes 50% of real time on the finest grid. Before, it took 70% on the coarsest.
+- The sound source is the change of the volume flow at the mouth, not of the mass flow. That was the cause of the crackle.
+- Every step is one sound sample. A changing number of steps was heard as ticks.
+- If a second of sound takes over 85% of a second, a coarser engine is built beside the running one and takes over its gas. The sound goes on.
+
+### Tone
+
+All of this is in the live engine only. Solve gives the same numbers as before: within about 1e-6 at 4000 and 6000 rpm, and within 0.07% of torque at 2000 rpm, where rounding makes the spark search stop one small step away.
+
+| What | Size | Where it comes from |
+|---|---|---|
+| Turbulence met by each burn | 10% standard deviation | estimate |
+| The same, fixed per cylinder | 2% | estimate |
+| Valve flow and fuel per cylinder | 1.5% each | estimate |
+| Header lengths | 0.3 of the distance from port to collector | estimate, see below |
+| Second bank's pipe | 3% longer | estimate |
+| Pipe wall loss | Kirchhoff's law, within 22% from 40 to 4000 Hz | theory |
+| Open end | resistance and mass of the air outside, 0.6133 radii of extra length | Silva et al., arXiv 0811.3625 |
+| Jet noise | 3e-5 ρ U⁸ D² / c⁵ | Lighthill's law. The constant is the one NASA reports use; I have not traced it to one page |
+| Pitch of the jet noise | 0.2 U / D | estimate |
+
+None of these was changed after a test result. I searched for measured header length spreads and found none published. One forum post speaks of about 2 inches between the tubes of a set. The V8 here has 95 mm between its shortest and longest, so 0.3 may be high.
+
+Full scale is 25 Pa (it was 14).
+
+### After, in the window
+
+| Engine | State | rpm | Grid | Mean block | p99 | Worst | Least in ring | Gaps | Clipped |
+|---|---|---|---|---|---|---|---|---|---|
+| k20a2 | idle | 805 | 0 | 35% | 48% | 60% | 16 ms | 0 | 0 |
+| k20a2 | mid | 3950 | 0 | 30% | 44% | 76% | 16 ms | 0 | 0 |
+| k20a2 | redline | 7897 | 0 | 29% | 40% | 56% | 16 ms | 0 | 0 |
+| k20a2 | lift | 778 | 0 | 34% | 49% | 61% | 16 ms | 0 | 0 |
+| f20c | idle | 856 | 0 | 35% | 49% | 67% | 16 ms | 0 | 0 |
+| f20c | mid | 4499 | 0 | 30% | 44% | 118% | 16 ms | 0 | 0 |
+| f20c | redline | 8994 | 0 | 30% | 41% | 49% | 16 ms | 0 | 0 |
+| f20c | lift | 844 | 0 | 34% | 47% | 60% | 16 ms | 0 | 0 |
+| single | idle | 1094 | 0 | 16% | 26% | 58% | 16 ms | 0 | 0 |
+| single | mid | 3501 | 0 | 13% | 22% | 58% | 16 ms | 0 | 0 |
+| single | redline | 7004 | 0 | 14% | 22% | 62% | 16 ms | 0 | 0 |
+| single | lift | 3595 | 0 | 15% | 23% | 57% | 16 ms | 0 | 0 |
+| inline6 | idle | 859 | 0 | 35% | 48% | 66% | 16 ms | 0 | 0 |
+| inline6 | mid | 3501 | 0 | 30% | 41% | 59% | 16 ms | 0 | 0 |
+| inline6 | redline | 7004 | 0 | 30% | 42% | 52% | 16 ms | 0 | 0 |
+| inline6 | lift | 845 | 0 | 33% | 49% | 69% | 16 ms | 0 | 0 |
+| flat4 | idle | 853 | 0 | 37% | 49% | 69% | 16 ms | 0 | 0 |
+| flat4 | mid | 3250 | 0 | 31% | 43% | 53% | 16 ms | 0 | 0 |
+| flat4 | redline | 6498 | 0 | 30% | 43% | 62% | 16 ms | 0 | 0 |
+| flat4 | lift | 845 | 0 | 34% | 47% | 54% | 16 ms | 0 | 0 |
+| v8 | idle | 849 | 0 | 45% | 64% | 93% | 16 ms | 0 | 0 |
+| v8 | mid | 3501 | 0 | 41% | 56% | 76% | 16 ms | 0 | 0 |
+| v8 | redline | 7004 | 0 | 41% | 59% | 95% | 16 ms | 0 | 0 |
+| v8 | lift | 847 | 0 | 43% | 59% | 74% | 16 ms | 0 | 0 |
+| v12 | idle | 866 | 0 | 60% | 87% | 111% | 15 ms | 0 | 0 |
+| v12 | mid | 4101 | 0 | 55% | 81% | 104% | 16 ms | 0 | 0 |
+| v12 | redline | 8200 | 0 | 50% | 69% | 83% | 16 ms | 0 | 0 |
+| v12 | lift | 899 | 0 | 57% | 85% | 101% | 16 ms | 0 | 0 |
+
+**V12, share of energy at multiples of one bank's firing rate** (it was 95.6% at 4100 rpm and 100% at 8200, on the old grid):
+
+| rpm, full throttle | All cylinders alike | As the app plays it |
+|---|---|---|
+| 2500 | 100.0% | 86.8% |
+| 4101 | 100.0% | **99.5%** |
+| 8200 | 100.0% | 63.3% |
+
+At 4100 rpm and full throttle the V12 is still almost one evenly spaced series of lines. The variation is there (one cycle is 0.999 like the next) but small beside the firing note. Making it larger would mean choosing the sizes above by ear, so it stays.
+
+### How clicks are looked for
+
+- The detector marks samples more than 40 times further out of line than usual. **It can't be used on sound with jet noise.** With steps of known size planted in the sound, it found 0 of 60 at -10 dB in the F20C and the V12 at redline, because the hiss raises what is usual.
+- So the test plays every engine with only the hiss switched off, and also plants ten steps of -30 dB in each sound. It must find 90% of them. It finds all 280, and no others.
+- For the same reason this table has no column for clicks. In the wav files the detector also marks single peaks of hiss: 10 in the V12 lift, for example.
+- A change of grid used to tick, because the new engine did not know the last speed of the gas at the walls. It is carried over now: the largest step at the change is 0.99 of the largest elsewhere.

@@ -9,7 +9,7 @@ namespace rl {
 // 2.5 m away at the front. A pipe mouth is a simple source: it pushes the outside air by the volume Q that comes out, so
 // p = rho_air dQ/dt / (4 pi r), later by r / 343 m/s (Morse and Ingard, Theoretical Acoustics, ch. 7). It is the density of
 // the outside air that counts, not that of the gas: see docs/AUDIO.md. Delays count from the nearest source.
-static constexpr double kTail_m = 1.0, kTailApart_m = 1.2, kIntake_m = 2.5, kSound_m_s = 343, kFullScale_Pa = 14.0, kAir_kg_m3 = 99000 / (287.05 * 298.15);
+static constexpr double kTail_m = 1.0, kTailApart_m = 1.2, kIntake_m = 2.5, kSound_m_s = 343, kFullScale_Pa = 25.0, kAir_kg_m3 = 99000 / (287.05 * 298.15);
 static constexpr int kAhead = 48;            // 1 ms look-ahead
 static constexpr double kCeiling = 0.95;     // the limiter keeps the sound under this
 static constexpr double kPlateTime_s = 0.03; // a quick stab at the pedal: shut to open. See DECISIONS.md
@@ -19,6 +19,8 @@ Grid Live::grid_for(int c) {
   // back into a runner when the throttle shuts. A change of the number of steps per sample would be heard as a tick.
   static const double in[3] = {0.028, 0.036, 0.048}, ex[3] = {0.034, 0.048, 0.070};
   Grid g; g.intake_m = in[c]; g.exhaust_m = ex[c]; g.single = true;
+  // The pipes the sound leaves from keep their cells on every grid, so a change of grid moves nothing at the mouth.
+  g.duct_m = 1.5 * in[0]; g.tail_m = 1.5 * ex[0];
   return g;
 }
 
@@ -26,7 +28,7 @@ Grid Live::grid_for(int c) {
 // needs up to 1.8 times as much, because the processor slows down between blocks and other programs share it.
 static constexpr double kOneThread = 0.35, kTwoThreads = 0.60;
 
-Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level, int gas_threads) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode) {
+Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level, int gas_threads, uint32_t seed) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode), seed_(seed) {
   if (gas_threads > 1) team_ = std::make_unique<Team>();
   if (level >= 0) build(std::min(level, 2));
   else {
@@ -63,7 +65,9 @@ Live::~Live() {
 }
 
 std::unique_ptr<Engine> Live::make_engine(int level) const {
-  auto e = std::make_unique<Engine>(spec_, tab_, Calibration(), grid_for(level));
+  Grid g = grid_for(level);
+  g.scatter.seed = seed_;
+  auto e = std::make_unique<Engine>(spec_, tab_, Calibration(), g);
   e->team = team_.get();
   e->omega = 1.3 * spec_.idle_rpm * 2 * kPi / 60;  // the starter has just let go
   e->spark_mode = Engine::SparkMode::Map;
@@ -73,7 +77,7 @@ std::unique_ptr<Engine> Live::make_engine(int level) const {
 void Live::build(int level) {
   level_ = level;
   e_ = make_engine(level);
-  plate_ = 0; cut_ = 0;
+  plate_ = 0; cut_ = 0; hiss_rng_ = 0x9e3779b97f4a7c15u + seed_;
   std::fill(&far_[0][0], &far_[0][0] + 2 * kFar, 0.0); far_i_ = 0;
   q_out_[0] = q_out_[1] = q_in_ = hp_x_ = hp_y_ = lp1_ = lp2_ = 0; turned_ = work_ = 0;
   idle_i_ = 0.8e-5 * spec_.displacement_m3() * 1e3;  // m2, near what idling takes
@@ -117,10 +121,27 @@ void Live::offer_spark(int cyl) {
   if (spark_mode_ == Spark::Off || job_state_.load() != kFree || (spark_mode_ == Spark::Thread && !worker_.joinable())) return;
   Job& j = *job_;
   j.c = e_->cylinder(cyl);
+  j.c.burn_factor = 1;  // the spark is set for the mean cycle: nobody knows the next one
   j.th0 = e_->local_angle(cyl); j.evo = e_->evo_angle(); j.rpm = e_->crank_rpm(); j.p = p_map_; j.w = e_->walls(cyl);
   if (spark_mode_ == Spark::Inline) { solve_spark(j); return; }
   job_state_ = kFilled;
   job_state_.notify_one();
+}
+
+// Noise of the jet behind the tailpipe: P = K rho U^8 D^2 / c^5 with K = 3e-5 (M. J. Lighthill, 1952; the constant as used
+// in NASA jet noise work), spread over a broad hump around f = 0.2 U / D that rises and falls with the square of the
+// frequency. U is what the solver finds at that moment. The hump's place and shape are estimates.
+double Live::jet_noise(int k, double Q) {
+  const double D = 1e-3 * spec_.tail_d_mm, U = std::clamp(Q / e_->outlet_area(k), 0.0, 500.0);
+  hiss_rng_ ^= hiss_rng_ << 13; hiss_rng_ ^= hiss_rng_ >> 7; hiss_rng_ ^= hiss_rng_ << 17;
+  const double white = (double(hiss_rng_ >> 11) * 0x1p-53 - 0.5) * 3.4641;  // variance 1
+  const double w = 2 * kPi * 0.2 * std::max(U, 5.0) / D, a = 1 - std::exp(-w / kRate);
+  hiss_lp_[k] += a * (white - hiss_lp_[k]);            // low pass, then what a second one leaves over
+  hiss_hp_[k] += a * (hiss_lp_[k] - hiss_hp_[k]);
+  if (U < 5) return 0;
+  const double U2 = U * U, U4 = U2 * U2, P = 3e-5 * e_->outlet_density(k) * U4 * U4 * D * D / std::pow(kSound_m_s, 5);
+  const double rms_Pa = std::sqrt(P * kAir_kg_m3 * kSound_m_s / (4 * kPi));
+  return (hiss_lp_[k] - hiss_hp_[k]) * rms_Pa / std::sqrt(w / (4 * kRate));
 }
 
 // ---- driver, idle and limiter ----
@@ -185,13 +206,13 @@ void Live::generate(float* out, int n) {
   if (Engine* n2 = next_.exchange(nullptr)) {  // a coarser grid has been prepared: carry on with it
     n2->take_state(*e_);
     spent_.store(e_.release());  // freed by whoever asks next, not here
-    e_.reset(n2); level_ = next_level_;
+    e_.reset(n2); level_ = next_level_; joined_ = true;
   }
   const double dt = 1.0 / kRate;
   // high pass at 20 Hz: a loudspeaker can't make less, and the mean flow must not move it. Low pass at 9 kHz, two poles:
   // the grid carries little above that.
   const double hp = std::exp(-2 * kPi * 20 * dt), lp = 1 - std::exp(-2 * kPi * 9000 * dt);
-  const double scale = kAir_kg_m3 * kRate / (4 * kPi * kFullScale_Pa), r2 = std::hypot(kTail_m, kTailApart_m);
+  const double to_Pa = kAir_kg_m3 * kRate / (4 * kPi), scale = to_Pa / kFullScale_Pa, r2 = std::hypot(kTail_m, kTailApart_m);
   static const int late2 = int((r2 - kTail_m) / kSound_m_s * kRate), late_in = int((kIntake_m - kTail_m) / kSound_m_s * kRate);
   double peak = 0;
   for (int i = 0; i < n; i++) {
@@ -200,11 +221,18 @@ void Live::generate(float* out, int n) {
     double qo[2], qi;
     step_sample(qo, qi);
     since_spark_ += dt;
+    // The sound is the change of the flow. The same gas laid out in longer cells flows a little differently at the mouth;
+    // that step is not a change in time.
+    if (joined_) { for (int j = 0; j < 2; j++) q_out_[j] = qo[j] - dq_out_[j]; q_in_ = qi - dq_in_; joined_ = false; }
+    for (int j = 0; j < 2; j++) dq_out_[j] = qo[j] - q_out_[j];
+    dq_in_ = qi - q_in_;
     if (e_->closings() != closed_before && since_spark_ > 0.05) offer_spark(e_->last_closed());
     const int now = far_i_, mask = kFar - 1;
     far_i_ = (far_i_ + 1) & mask;
-    far_[0][now] = (qo[1] - q_out_[1]) / r2; far_[1][now] = (q_in_ - qi) / kIntake_m;
-    const double src = ((qo[0] - q_out_[0]) / kTail_m + far_[0][(now - late2) & mask] + far_[1][(now - late_in) & mask]) * scale;
+    double jet[2] = {0, 0};
+    if (seed_ && hiss) for (int j = 0; j < std::min(e_->outlets(), 2); j++) jet[j] = jet_noise(j, qo[j]) / to_Pa;
+    far_[0][now] = (qo[1] - q_out_[1] + jet[1]) / r2; far_[1][now] = (q_in_ - qi) / kIntake_m;
+    const double src = ((qo[0] - q_out_[0] + jet[0]) / kTail_m + far_[0][(now - late2) & mask] + far_[1][(now - late_in) & mask]) * scale;
     q_out_[0] = qo[0]; q_out_[1] = qo[1]; q_in_ = qi;
     hp_y_ = hp * (hp_y_ + src - hp_x_); hp_x_ = src;
     lp1_ += lp * (hp_y_ - lp1_); lp2_ += lp * (lp1_ - lp2_);

@@ -284,7 +284,7 @@ void Cylinder::step_burning(double, double th1, double dt, double open, const Ca
   const double m_u = M - m_b, v_u = mu_.R * T_u / p;
   // ---- burning ----
   const double ph = m[kFuel] / m[kAir] / kStoichFuelAir;
-  const double SL = laminar_flame_speed(ph, T_u, p, residual), u = c.turbulence_intensity * u_prime();
+  const double SL = laminar_flame_speed(ph, T_u, p, residual), u = c.turbulence_intensity * u_prime() * burn_factor;
   const double drop = (V + g_.crevice() - g_.clearance()) / A;
   double dm = 0;
   const double x0 = (m_b + burned_cr_) / M_all;

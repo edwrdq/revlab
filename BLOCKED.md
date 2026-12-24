@@ -1,6 +1,6 @@
 # Blocked
 
-Two tests fail. Both are left failing, with their limits unchanged.
+Three tests fail. All are left failing, with their limits unchanged.
 
 ## 1. Stage 6: F20C blind, peak power
 
@@ -37,3 +37,16 @@ A measured F20C cam card and manifold drawings would settle the second point.
 **Best explanation.** The header does what it should, but the peak belongs to the intake. In the test's engine the longer header raises mean torque from 2500 to 4500 rpm by 5.3% and lowers it from 7000 to 9000 rpm by 2.3%. The 330 mm runner puts a strong peak at 5850 rpm, and the header isn't strong enough to move it. With a 200 mm runner instead, the peak goes 5047, 3783, 3097, 2500 rpm for 400, 650, 900 and 1200 mm.
 
 **Decision: the test keeps its engine and stays failing.** The brief doesn't name one. I chose a plain 86 × 86 mm inline-4 before I knew the result. The K20A2, or the same engine with a short runner, would pass, but choosing the engine by the result would be bending the test. Nothing is left open here.
+
+## 3. Stage 7: half orders of a cross-plane V8 over a flat-plane V8
+
+**16.5 dB against a lower limit of 20.** It passed with 76 dB while all headers had the same length. Then the live engine got individual header lengths, as asked. In a flat-plane V8 they put 1.4% of the energy at half orders; the cross-plane V8 has 62%.
+
+1. One source of variation at a time: header lengths alone 17.2 dB. All others alone pass: valve flow 32.1, cycles 38.5, cylinder burn 46.9, fuel 53.6, second bank's pipe 61.2 dB.
+2. Is it the grid? Exhaust cells of 28, 34 and 48 mm: 16.3, 16.4 and 16.8 dB. No.
+3. Is it the draw? Seeds 1 to 5: 16.4, 17.0, 17.9, 17.6 and 17.7 dB. No.
+4. Is the spread of 0.3 of the port distance right? No published figure found (`docs/AUDIO.md`). With 0.15 the test would pass at 20.9 dB, with 0.45 it gives 13.3 dB. It is an estimate written before the test was run, and is not changed to pass it.
+
+**Best explanation.** The test was written for engines with equal headers, where any limit passes. A real flat-plane V8 with unequal headers also has half orders. A measured set of header lengths would settle it.
+
+For a short time the test passed because it ran without variation while the app ran with it. That was wrong and is undone: it now tests what the app plays.

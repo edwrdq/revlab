@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <algorithm>
+#include "presets.hpp"
 #include "scenes.hpp"
 
 namespace rl {
@@ -26,7 +27,7 @@ Json App::start_engine(const std::string& id, bool null_device, int coarseness) 
     if (!tables_) tables_ = std::make_shared<const Tables>(Tables::load(data_dir_ + "/tables.bin"));
     const EngineSpec s = EngineSpec::load(data_dir_ + "/engines/" + id + ".json");
     audio_.stop();
-    auto next = std::make_shared<Live>(s, tables_, Live::Spark::Thread, coarseness);
+    auto next = std::make_shared<Live>(s, tables_, Live::Spark::Thread, coarseness, 1, 1);
     note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
     live_ = next; spec_ = s; engine_id_ = id;
   } catch (const std::exception& e) { return r.set("error", std::string(e.what())); }
@@ -114,7 +115,7 @@ Json App::command(const std::string& line) {
   }
   if (c == "engines") {
     Json list = Json::array();
-    for (const char* id : {"k20a2", "f20c", "single", "inline6", "flat4", "v8", "v12"}) {
+    for (const std::string& id : preset_ids()) {
       try { Json e = Json::object(); e.set("id", id).set("name", EngineSpec::load(data_dir_ + "/engines/" + id + ".json").name); list.arr.push_back(e); }
       catch (const std::exception&) { /* a missing file just isn't listed */ }
     }

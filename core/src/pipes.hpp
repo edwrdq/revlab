@@ -66,6 +66,7 @@ template <class Real> struct Cells {
   Vec Af, iV, V, dx, iD, fric, floss, heatk, Tw, dA;  // geometry. Af[i] is the left face of cell i
   Vec l[5], r[5];                                   // states at the left and right face of each cell
   Vec F[5];                                         // flux through the left face of cell i, per area
+  Vec uo, y1, y2;                                   // live engine only: last speed, and its fast changes for the wall loss
   Vec qw;                                           // heat from the wall in the last step, W/m3
   void resize(size_t n);
   Real primitives(const GasModel& gas, int lo, int hi);  // cells lo to hi - 1; returns the largest (|u| + c) / dx
@@ -85,6 +86,8 @@ class PipeNet {
     double ram = 0;       // Pa above the reservoir, see collector_ram
     double thrust = 0;    // rho u^2 inward, Pa
     double slope = 0, vdot = 0;
+    double mouth_m = 0;   // above 0: opens into the open air with this radius, which answers with sound radiation
+    double zp = 0, zu = 0, za = 0, zb = 0; bool z_new = false;  // that answer: outside pressure = reservoir + za u + zb, u outward
     bool own = false;     // no other share touches this reservoir: step_share hands over the gas itself
     Got got = {};
   };

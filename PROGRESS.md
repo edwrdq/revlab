@@ -64,12 +64,17 @@ Machine: i7-13620H, 16 threads, 32 GB, NVIDIA RTX 4070 Mobile and Intel UHD, KDE
 Both K20A2 peak speeds pass by about 0.1% of power or torque: its curves are nearly flat there. Efficiency at full load 22 to 29%, exhaust 1100 K. A full sweep of one engine takes about 4 s. Every run is in `docs/CALIBRATION.md`.
 
 ### Stage 7
-- Live torque within 4.0% of Solve at five speeds, on each of the three live grids (limit 10%).
-- Inline-4: strongest peak within 0.2% of rpm/30. Cross-plane V8: 46% of the energy in the first 12 orders at half orders, flat-plane 0.000001%.
-- No sample at the ceiling in idle, rev, limiter or pull. Largest sample step at steady speed the same in 3 s and 30 s.
-- Four cylinders at 8400 rpm: 40% of one core, all threads, on the middle grid. V12 at 8400 rpm: 62% of real time with three threads, on the coarsest grid. In the window the processor clocks down between blocks, so the share shown there is higher, up to about 80% in the busiest second.
-- Throttle to sound: 55.4 ms (engine 8.4, ring 37, device 10).
-- Ten minutes in the window, idle to limiter and pulls: 0 underruns, 60 fps.
-- All seven engines run in the window without an underrun, picture at 60 fps.
+- Live torque within 10% of Solve at five speeds, on each of the three live grids.
+- **Cross-plane over flat-plane V8, half orders: 16.5 dB, limit 20, fails** since headers have individual lengths. See `BLOCKED.md`.
+- No clipping and no clicks in all seven engines at idle, half speed, redline and a throttle lift. All 280 planted clicks of -30 dB are found.
+- Aliasing at most -63.9 dB (V12, redline), limit -60.
+- V12 at redline: 50% of real time on the finest grid, no use of the heap in 10 s.
+- Throttle to sound: 43.9 ms for the V12, limit 50.
+- Wall loss 0.89 to 1.12 of Kirchhoff's law. Open end within 0.04 of Levine and Schwinger.
+
+### Sound files
+Not in git. Make them with `node tests/app/record.mjs <folder>`; the ones from before need commit `5c62fa1`.
+- Before: `sounds/before/v8-{idle,mid,redline,lift}.wav`, `sounds/before/v12-{idle,mid,redline,lift}.wav`, and with a busy computer in `sounds/before-busy/`
+- After: the same names in `sounds/after/`
 
 Memory stays far below 2 GB.

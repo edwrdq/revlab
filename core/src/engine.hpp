@@ -11,7 +11,18 @@
 namespace rl {
 class Team;
 struct Ambient { double p_Pa = 99000, T_K = 298.15; };  // SAE J1349 reference air: 25 C, 99 kPa dry
-struct Grid { double intake_m = 0.012, exhaust_m = 0.014; bool single = false; };  // single: pipe cells in single precision, for the live engine
+// No two cylinders are alike, and no two burns. Spreads are standard deviations, drawn from the seed: the same seed gives
+// the same engine and the same cycles. All are estimates, see docs/AUDIO.md. seed 0: none of it, as in Solve.
+struct Scatter {
+  uint32_t seed = 0;
+  double cycle_burn = 0.10;       // turbulence that one burn meets, relative
+  double cylinder_burn = 0.02;    // the same, fixed for a cylinder
+  double cylinder_valve = 0.015;  // valve flow
+  double cylinder_fuel = 0.015;   // injector flow
+  double header_reach = 0.3;      // part of the distance from port to collector that the bends don't even out
+  double bank_pipe = 0.03;        // the second bank's pipe is longer by this much
+};
+struct Grid { double intake_m = 0.012, exhaust_m = 0.014; bool single = false; Scatter scatter = {}; double tail_m = 0, duct_m = 0; };  // single: the live engine, pipe cells in single precision. tail, duct: cells of the two pipes that end in the open, 0: 1.5 times the rest
 
 struct LiftCurve {  // smooth lift with continuous acceleration that starts and ends at zero
   double centre = 0, half = 1, lift = 0;  // rad, rad, m; centre in local crank angle
@@ -95,6 +106,8 @@ class Engine {
   int last_closed() const { return last_closed_; }
   double ivc_angle(int cyl) const { return ivc_[size_t(cyl)]; }
   double evo_angle() const { return evo_; }
+  double header_length_m(int cyl) const { return net_.pipes[size_t(header_[size_t(cyl)])].spec.length_m; }
+  double outlet_area(int k) const { const int p = tail_[size_t(k)]; return net_.area(p, net_.pipes[size_t(p)].n); }
   double header_wall_K(int cyl) const { return net_.pipes[size_t(header_[size_t(cyl)])].wall_K; }
   void set_afr(double afr);
   double crank_rpm() const { return omega * 60 / (2 * kPi); }
@@ -141,6 +154,9 @@ class Engine {
   int duct_ = -1, plenum_ = -1, throttle_vol_ = -1;
   LiftCurve in_, ex_;
   double evo_ = 0, cam_rpm_ = -1;
+  Scatter scatter_;
+  struct Own { double burn = 1, valve = 1, fuel = 1; uint64_t rng = 0; };  // what sets a cylinder apart
+  std::vector<Own> own_;
   bool live_ = false;  // steps are set by the sound rate
   double theta_ = 0, torque_ = 0, afr_ = 12.8;
   double exh_H_ = 0, exh_m_ = 0, T_exh_ = 900, plen_sum_ = 0, col_sum_ = 0, t_cycle_ = 0, p_plen_ = 0, p_col_ = 0;

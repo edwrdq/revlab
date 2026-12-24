@@ -24,7 +24,9 @@ class Live {
 
   // coarseness 0, 1 or 2; -1 measures this computer and takes the finest that keeps up with room to spare. If one
   // thread is too slow it takes a second one for the gas, so with the spark search it never uses more than three.
-  Live(EngineSpec spec, std::shared_ptr<const Tables> tables, Spark spark, int coarseness = -1, int gas_threads = 1);
+  Live(EngineSpec spec, std::shared_ptr<const Tables> tables, Spark spark, int coarseness = -1, int gas_threads = 1, uint32_t seed = 1);
+  // seed: which engine of the series this is and how its cycles fall, see Scatter; 0 makes all cylinders and cycles alike
+  // and leaves out the noise of the jet, for measurements that say so.
   ~Live();
   Live(const Live&) = delete;
   Live& operator=(const Live&) = delete;
@@ -34,6 +36,7 @@ class Live {
   // ---- controls, any thread ----
   std::atomic<double> throttle{0};     // 0 to 1
   std::atomic<double> hold_rpm{0};     // above 0: a dynamometer holds this speed
+  bool hiss = true;  // the noise of the jet. Off only to look for faults it would cover
   std::atomic<double> pull_rpm_s{0};   // above 0: the dynamometer lets the speed rise at this rate, from hold_rpm
 
   // ---- readouts, any thread ----
@@ -74,10 +77,16 @@ class Live {
   int next_level_ = 0;
   Spark spark_mode_;
   double plate_ = 0, idle_i_ = 0, cut_ = 0, hold_ = 0, rate_ = 0, last_rpm_ = 0, p_map_ = 0;
+  bool joined_ = false;  // a coarser engine has just taken over
+  double dq_out_[2] = {0, 0}, dq_in_ = 0;  // last changes of the flows below
   double q_out_[2] = {0, 0}, q_in_ = 0;    // last volume flows, m3/s
   static constexpr int kFar = 1024;         // samples of delay kept: 21 ms
   double far_[2][kFar] = {};                // second tailpipe and intake mouth, still on their way
   int far_i_ = 0;
+  uint32_t seed_;
+  uint64_t hiss_rng_ = 0;
+  double hiss_lp_[2] = {0, 0}, hiss_hp_[2] = {0, 0};
+  double jet_noise(int k, double flow_m3_s);  // Pa at 1 m
   double hp_x_ = 0, hp_y_ = 0, lp1_ = 0, lp2_ = 0;
   std::vector<float> ahead_;                // look-ahead of the limiter
   int ahead_i_ = 0;

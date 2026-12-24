@@ -1,6 +1,7 @@
 #include "pipes.hpp"
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 #include "simd.hpp"
 
 namespace rl {
@@ -58,9 +59,14 @@ void Volume::update(const GasModel& g, double dt) {
   res.set(p, T, x, yf, yb);
 }
 
+template <class Real> static inline Real limited(Real a, Real b) {  // van Leer
+  const Real q = a * b;
+  return q > 0 ? 2 * q / (a + b) : Real(0);
+}
+
 // ---- building ----
 template <class Real> void Cells<Real>::resize(size_t n) {
-  for (Vec* v : {&rho, &mom, &E, &rf, &rb, &u, &p, &T, &yf, &yb, &R, &g, &c, &e, &cv, &ef, &eb, &Af, &iV, &V, &dx, &iD, &fric, &floss, &heatk, &Tw, &dA, &qw}) v->resize(n, Real(0));
+  for (Vec* v : {&rho, &mom, &E, &rf, &rb, &u, &p, &T, &yf, &yb, &R, &g, &c, &e, &cv, &ef, &eb, &Af, &iV, &V, &dx, &iD, &fric, &floss, &heatk, &Tw, &dA, &qw, &uo, &y1, &y2}) v->resize(n, Real(0));
   for (int k = 0; k < 5; k++) { l[k].resize(n, Real(0)); r[k].resize(n, Real(0)); F[k].resize(n, Real(0)); }
 }
 int PipeNet::add(const PipeSpec& s, double target_dx, int min_cells) {
@@ -148,17 +154,26 @@ void PipeNet::take_state(const PipeNet& o) {
       Pipe& q = pipes[k]; const Pipe& w = o.pipes[k];
       for (int i = 0; i < q.n; i++) {
         const double x0 = double(i) / q.n * w.n, x1 = double(i + 1) / q.n * w.n;  // in cells of the other grid
-        double s[5] = {}, V = 0, T = 0;
+        double s[5] = {}, V = 0, T = 0, wall[3] = {};  // wall: what the friction of sound remembers of the speed
         for (int j = int(x0); j < w.n && j < x1; j++) {
           const size_t c = size_t(w.first + j);
-          const double part = (std::min(x1, j + 1.0) - std::max(x0, double(j))) / double(a.iV[c]);
+          const double lo = std::max(x0, double(j)), up = std::min(x1, j + 1.0), part = (up - lo) / double(a.iV[c]);
           if (part <= 0) continue;
-          s[0] += part * double(a.rho[c]); s[1] += part * double(a.mom[c]); s[2] += part * double(a.E[c]); s[3] += part * double(a.rf[c]); s[4] += part * double(a.rb[c]); T += part * double(a.T[c]); V += part;
+          // each old cell holds a straight slope, so that waves keep their shape
+          const double off = 0.5 * (lo + up) - j - 0.5;
+          auto at = [&](const auto& v) {
+            const double m = double(v[c]);
+            if (j == 0 || j == w.n - 1) return m + off * limited(j ? m - double(v[c - 1]) : double(v[c + 1]) - m, j ? m - double(v[c - 1]) : double(v[c + 1]) - m);
+            return m + off * limited(m - double(v[c - 1]), double(v[c + 1]) - m);
+          };
+          s[0] += part * at(a.rho); s[1] += part * at(a.mom); s[2] += part * at(a.E); s[3] += part * at(a.rf); s[4] += part * at(a.rb); T += part * at(a.T); V += part;
+          if (single_ && o.single_) { wall[0] += part * at(a.uo); wall[1] += part * at(a.y1); wall[2] += part * at(a.y2); }
         }
         const size_t c = size_t(q.first + i);
         b.rho[c] = Real(s[0] / V); b.mom[c] = Real(s[1] / V); b.E[c] = Real(s[2] / V); b.rf[c] = Real(s[3] / V); b.rb[c] = Real(s[4] / V); b.T[c] = Real(T / V);
+        if (single_ && o.single_) { b.uo[c] = Real(wall[0] / V); b.y1[c] = Real(wall[1] / V); b.y2[c] = Real(wall[2] / V); }
       }
-      for (int e = 0; e < 2; e++) { End& x = q.end[e]; const End& y = w.end[e]; x.area_eff = y.area_eff; x.last_s = y.last_s; x.slope = 0; x.mdot = y.mdot; x.vdot = y.vdot; x.ram = y.ram; x.thrust = y.thrust; }
+      for (int e = 0; e < 2; e++) { End& x = q.end[e]; const End& y = w.end[e]; x.area_eff = y.area_eff; x.last_s = y.last_s; x.slope = 0; x.mdot = y.mdot; x.vdot = y.vdot; x.ram = y.ram; x.thrust = y.thrust; x.zp = y.zp; x.zu = y.zu; x.z_new = q.n != w.n; }
       set_wall(int(k), w.wall_K);
     }
     speed_ = double(b.primitives(gas_, 0, total_ + 1));
@@ -202,11 +217,6 @@ template <class Real> Real Cells<Real>::primitives(const GasModel& gas, int lo, 
     smax = s > smax ? s : smax;
   }
   return smax;
-}
-
-template <class Real> static inline Real limited(Real a, Real b) {  // van Leer
-  const Real q = a * b;
-  return q > 0 ? 2 * q / (a + b) : Real(0);
 }
 
 template <class Real> void Cells<Real>::faces(int lo, int hi, Real dt) {
@@ -268,6 +278,9 @@ template <class Real> void Cells<Real>::fluxes(const GasModel& gas, int lo, int 
   }
 }
 
+// Only the live engine carries the sound losses: Solve is calibrated without them.
+template <class Real> static constexpr bool kWallLoss = std::is_same_v<Real, float>;
+
 template <class Real> void Cells<Real>::update(int lo, int hi, Real dt) {
   Real* RESTRICT qr = rho.data(); Real* RESTRICT qm = mom.data(); Real* RESTRICT qE = E.data(); Real* RESTRICT qf = rf.data(); Real* RESTRICT qb = rb.data();
   const Real *RESTRICT F0 = F[0].data(), *RESTRICT F1 = F[1].data(), *RESTRICT F2 = F[2].data(), *RESTRICT F3 = F[3].data(), *RESTRICT F4 = F[4].data();
@@ -275,6 +288,8 @@ template <class Real> void Cells<Real>::update(int lo, int hi, Real dt) {
   const Real *RESTRICT qu = u.data(), *RESTRICT qT = T.data(), *RESTRICT qcv = cv.data(), *RESTRICT qR = R.data();
   const Real *RESTRICT l2 = l[2].data(), *RESTRICT r2 = r[2].data();
   Real* RESTRICT w = qw.data();
+  Real *RESTRICT qo = uo.data(), *RESTRICT w1 = y1.data(), *RESTRICT w2 = y2.data();
+  const Real k1 = std::exp(-dt * Real(377)), k2 = std::exp(-dt * Real(18850));
 #pragma GCC ivdep
   for (int i = lo; i < hi; i++) {
     const Real k = dt * qiV[i], a = A[i], b = A[i + 1];
@@ -283,11 +298,20 @@ template <class Real> void Cells<Real>::update(int lo, int hi, Real dt) {
     const Real mu = Real(1.716e-5) * th * std::sqrt(th) * Real(383.55) / (qT[i] + Real(110.4));
     const Real f = fr[i] * Real(0.0791) * std::sqrt(std::sqrt(mu * qiD[i] / (qr[i] * au)));
     const Real drag = dt * au * (2 * f * qiD[i] + fl[i]);  // relative momentum loss
+    Real fast = 0;
+    if constexpr (kWallLoss<Real>) {
+      // Sound also loses energy in the thin layer at the wall that can't follow it: Kirchhoff, alpha = sqrt(omega nu / 2)
+      // (1 + (g - 1) / sqrt(Pr)) / (r c) (Morse and Ingard, Theoretical Acoustics, ch. 9). The square root of the frequency is made of two high
+      // passes at 60 Hz and 3 kHz, within 22% from 40 to 4000 Hz. Friction and heat are taken together, as a force.
+      const Real du = qu[i] - qo[i], s1 = k1 * (w1[i] + du), s2 = k2 * (w2[i] + du);
+      qo[i] = qu[i]; w1[i] = s1; w2[i] = s2;
+      fast = dt * Real(4.186) * std::sqrt(mu / qr[i]) * qiD[i] * (Real(40.12) * s1 + Real(228.3) * s2) * qr[i];
+    }
     const Real q = hk[i] * Real(0.5) * f * qr[i] * au * (qcv[i] + qR[i]) * Real(1.26) * 4 * qiD[i] * (qTw[i] - qT[i]);  // W/m3
     w[i] = q;
     qr[i] += k * (a * F0[i] - b * F0[i + 1]);
     const Real pm = Real(0.5) * (l2[i] + r2[i]);  // pressure at the half step, as the fluxes use
-    qm[i] = (qm[i] + k * (a * F1[i] - b * F1[i + 1] + pm * qdA[i])) / (1 + drag);
+    qm[i] = (qm[i] + k * (a * F1[i] - b * F1[i + 1] + pm * qdA[i]) - fast) / (1 + drag);
     qE[i] += k * (a * F2[i] - b * F2[i + 1]) + dt * q;
     qf[i] += k * (a * F3[i] - b * F3[i + 1]);
     qb[i] += k * (a * F4[i] - b * F4[i + 1]);
@@ -325,6 +349,7 @@ template <class Real> void PipeNet::step_cells(Cells<Real>& c, Share& q, double 
   c.faces(lo, hi, Real(dt));
   c.fluxes(gas_, lo + 1, hi);
   ends(c, q, dt);
+  for (size_t k = q.first; k < q.last; k++) for (End& e : pipes[k].end) if (e.mouth_m > 0) { const double A = &e == &pipes[k].end[1] ? area(int(k), pipes[k].n) : area(int(k), 0); e.zu = e.vdot / A; e.zp = e.za * e.zu + e.zb; }
   c.update(lo, hi, Real(dt));
   for (size_t k = q.first; k < q.last; k++) pipes[k].heat_W = c.wall_heat(pipes[k].first, pipes[k].first + pipes[k].n);
   q.speed = double(c.primitives(gas_, lo, hi));
@@ -424,21 +449,30 @@ template <class Real> void PipeNet::ends(Cells<Real>& c, Share& q, double dt) {
     e.mdot = e.vdot = 0; e.got = Got();
     if (!e.res || e.area_eff <= 0) { put(r, ci, 0, p_wall, 0, 0, 0, 0); continue; }
     e.thrust = 0;
+    if (e.mouth_m > 0) {
+      // The open air answers a moving pipe mouth with a mass and a loss side by side: Z = j w L R / (R + j w L) with L =
+      // 0.6133 rho a and R chosen so that the loss at low frequency is rho c (k a)^2 / 4 (Levine and Schwinger 1948; as a network, Silva et al., J. Sound
+      // Vib. 322, 2009). One backward step: p + tau p' = L u'.
+      const Reservoir& o = *e.res;
+      const double co = std::sqrt(o.gamma * o.R * o.T), L = 0.6133 * e.mouth_m * o.p / (o.R * o.T), tau = 0.4077 * e.mouth_m / co;
+      if (e.z_new) { e.za = 0; e.zb = e.zp; e.z_new = false; }  // just taken over from another grid: there is no last speed to compare with
+      else { e.za = L / (dt + tau); e.zb = (tau * e.zp - L * e.zu) / (dt + tau); }
+    }
     const double A = double(c.Af[s ? ci + 1 : ci]);
-    if (p_wall > e.res->p + e.ram) (e.area_eff >= A ? q.open : q.part).push_back(r); else q.in.push_back(r);
+    if (p_wall > e.res->p + e.ram + e.zb) (e.area_eff >= A ? q.open : q.part).push_back(r); else q.in.push_back(r);
   }
   // ---- out of the pipe ----
   for (auto* list : {&q.open, &q.part}) for (size_t at = 0; at < list->size(); at += 4) {
     const int n = int(std::min<size_t>(4, list->size() - at));
     const bool full = list == &q.open;
-    D4 rho, un, p, yf, yb, g, A, sr, pr, psi_c, r_c, end, x0, slope;
+    D4 rho, un, p, yf, yb, g, A, sr, pr, psi_c, r_c, end, x0, slope, za;
     size_t ci[4]; End* e[4];
     for (int i = 0; i < 4; i++) {
       const EndRef& r = (*list)[at + size_t(std::min(i, n - 1))];
       ci[i] = cell_of(r); e[i] = &pipes[size_t(r.pipe)].end[r.side];
       const auto* v = r.side ? c.r : c.l; const size_t k = ci[i];
       rho[i] = double(v[0][k]); un[i] = double(v[1][k]) * (r.side ? 1 : -1); p[i] = double(v[2][k]); yf[i] = double(v[3][k]); yb[i] = double(v[4][k]); g[i] = double(c.g[k]);
-      A[i] = double(c.Af[r.side ? k + 1 : k]); sr[i] = std::min(e[i]->area_eff / A[i], 1.0); pr[i] = e[i]->res->p + e[i]->ram;
+      A[i] = double(c.Af[r.side ? k + 1 : k]); sr[i] = std::min(e[i]->area_eff / A[i], 1.0); pr[i] = e[i]->res->p + e[i]->ram + e[i]->zb; za[i] = e[i]->za;
       const NozzleGamma ng = nozzle_gamma(g[i]);
       psi_c[i] = ng.psi_c; r_c[i] = ng.r_c; end[i] = std::sqrt(1 - ng.r_c) / ng.psi_c - 1; x0[i] = e[i]->last_s; slope[i] = e[i]->slope;
     }
@@ -454,9 +488,10 @@ template <class Real> void PipeNet::ends(Cells<Real>& c, Share& q, double dt) {
     };
     D4 uf;
     if (full) {  // the face is at the outside pressure, unless it is sonic first
-      const M4 sonic = p * wave_p(g, m - us / cc) >= pr;
-      D4 s = (pr / p - 1) / g;
-      for (int i = 0; i < 4; i++) s -= (p * wave_p(g, s) - pr) / (p * g * (1 + 0.5 * (g + 1) * s));
+      const M4 sonic = p * wave_p(g, m - us / cc) >= pr + za * us;
+      const D4 zc = za * cc;  // outside pressure pr + za (un - s cc)
+      D4 s = ((pr + za * un) / p - 1) / (g + zc / p);
+      for (int i = 0; i < 4; i++) s -= (p * wave_p(g, s) - pr - za * un + zc * s) / (p * g * (1 + 0.5 * (g + 1) * s) + zc);
       uf = sel(sonic, us, vmin(vmax(un - s * cc, 0.0), us));
     } else {
       const M4 sonic = eval(us) <= 0.0;
@@ -483,18 +518,18 @@ template <class Real> void PipeNet::ends(Cells<Real>& c, Share& q, double dt) {
   // ---- into the pipe ----
   for (size_t at = 0; at < q.in.size(); at += 4) {
     const int n = int(std::min<size_t>(4, q.in.size() - at));
-    D4 rho, un, p, g, A, sr, pr, psi_c, r_c, end, x0, slope, cd, rT, rR, rg;
+    D4 rho, un, p, g, A, sr, pr, psi_c, r_c, end, x0, slope, cd, rT, rR, rg, za;
     size_t ci[4]; End* e[4];
     for (int i = 0; i < 4; i++) {
       const EndRef& r = q.in[at + size_t(std::min(i, n - 1))];
       ci[i] = cell_of(r); e[i] = &pipes[size_t(r.pipe)].end[r.side];
       const auto* v = r.side ? c.r : c.l; const size_t k = ci[i]; const Reservoir& res = *e[i]->res;
       rho[i] = double(v[0][k]); un[i] = double(v[1][k]) * (r.side ? 1 : -1); p[i] = double(v[2][k]); g[i] = double(c.g[k]);
-      A[i] = double(c.Af[r.side ? k + 1 : k]); sr[i] = std::min(e[i]->area_eff / A[i], 1.0); pr[i] = res.p + e[i]->ram; cd[i] = e[i]->cd_in; rT[i] = res.T; rR[i] = res.R; rg[i] = res.gamma;
+      A[i] = double(c.Af[r.side ? k + 1 : k]); sr[i] = std::min(e[i]->area_eff / A[i], 1.0); pr[i] = res.p + e[i]->ram + e[i]->zb; za[i] = e[i]->za; cd[i] = e[i]->cd_in; rT[i] = res.T; rR[i] = res.R; rg[i] = res.gamma;
       const NozzleGamma ng = nozzle_gamma(res.gamma);
       psi_c[i] = ng.psi_c; r_c[i] = ng.r_c; end[i] = std::sqrt(1 - ng.r_c) / ng.psi_c - 1; x0[i] = e[i]->last_s; slope[i] = e[i]->slope;
     }
-    const D4 cc = vsqrt(g * p / rho), G0 = sr * cd * pr / vsqrt(rR * rT), cp = rg / (rg - 1) * rR;
+    const D4 cc = vsqrt(g * p / rho), G1 = sr * cd / vsqrt(rR * rT), cp = rg / (rg - 1) * rR;
     // searched in s, from the closed end to where the face would be at reservoir pressure (the series lies above 1 + g s)
     const D4 lo = un / cc, hi = vmax((pr / p - 1) / g, lo);
     D4 G, uf, rf, pf;
@@ -503,7 +538,8 @@ template <class Real> void PipeNet::ends(Cells<Real>& c, Share& q, double dt) {
       pf = p * wave_p(g, s);
       const D4 Tf = vmax(rT - 0.5 * uf * uf / cp, 0.4 * rT);
       rf = pf / (rR * Tf);
-      G = G0 * psi_of(pf / pr, psi_c, r_c, end);
+      const D4 po = pr - za * uf;  // the air outside gives way a little
+      G = G1 * po * psi_of(pf / po, psi_c, r_c, end);
       return rf * uf - G;
     };
     const M4 none = ~(hi > lo);
