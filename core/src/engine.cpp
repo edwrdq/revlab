@@ -203,7 +203,7 @@ void Engine::step(double dt) {
   const double At = kPi / 4 * s_.throttle_mm * s_.throttle_mm * 1e-6;
   // butterfly plate: open area grows as 1 - cos(angle), 3 to 88 degrees
   const double ang = (3 + 85 * std::clamp(throttle, 0.0, 1.0)) * rl::kDeg, ref = std::cos(3 * rl::kDeg);
-  orifice(tv.res, pl.res, 0.88 * At * std::clamp(1 - std::cos(ang) / ref + 0.0002, 0.0, 1.0) + idle_air, dt);
+  orifice(tv.res, pl.res, 0.88 * At * std::clamp(1 - std::cos(ang) / ref + 0.0002, 0.0, 1.0) + idle_air, dt, tv.head);  // the duct runs straight into the throttle body
   // exhaust temperature as a gauge would average it: enthalpy flow over mass flow where the headers end
   for (int c : collector_) { const Reservoir& r = vol_[size_t(c)].res; if (r.dm > 0 || r.out > 0) { exh_H_ += vol_[size_t(c)].T * r.out; exh_m_ += r.out; } col_sum_ += vol_[size_t(c)].p * dt / double(collector_.size()); }
   for (auto& v : vol_) v.update(*gas_, dt);

@@ -64,6 +64,8 @@ void Live::build(int level) {
   view_.cyl.resize(size_t(spec_.cylinders)); view_.name = spec_.name;
 }
 
+void Live::set_speed(double r) { e_->omega = std::max(r, 250.0) * 2 * kPi / 60; last_rpm_ = r; plate_ = throttle; rpm = r; }
+
 // ---- spark ----
 // A map by speed and manifold pressure, corrected all the time by the same search Solve uses: now and then a cylinder that
 // has just closed its valves is copied and its best spark is found. The map only carries the answer between searches.

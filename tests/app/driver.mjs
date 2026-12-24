@@ -54,6 +54,8 @@ export class App {
   async find(css) { const e = await this.call('POST', this.session + '/element', { using: 'css selector', value: css }); return Object.values(e)[0]; }
   async click(css) { return this.call('POST', `${this.session}/element/${await this.find(css)}/click`, {}); }
   async type(css, text) { const id = await this.find(css); await this.call('POST', `${this.session}/element/${id}/clear`, {}); return this.call('POST', `${this.session}/element/${id}/value`, { text }); }
+  // A real key press or release, through the window's own input path.
+  async key(k, down) { return this.call('POST', this.session + '/actions', { actions: [{ type: 'key', id: 'keys', actions: [{ type: down ? 'keyDown' : 'keyUp', value: k }] }] }); }
   async text(css) { return this.call('GET', `${this.session}/element/${await this.find(css)}/text`); }
   async screenshot(file) {
     const { writeFileSync } = await import('node:fs');

@@ -58,3 +58,25 @@ Every run of the F20C for power or torque, in order. Its estimates were fixed in
 | Valve discharge | 0.96 | 0.85 to 1.15 |
 
 How firm this is: power and torque levels are well inside their limits, the two peak speeds are not. K20A2 power stays within 0.3 hp from 7500 to 8000 rpm, and torque at 3000 rpm is 0.15% below the peak at 6750. So both speed checks pass by about 0.1% of power or torque. The levels are a result; the exact peak speeds were chosen by the fit.
+
+2. Commit fdc3fa7, constants 0.9 / 1.0 / 1.45 / 0.20 / 0.086 / 0.96: **200.3 hp at 8250 rpm, 143.2 lb-ft at 6250 rpm.** Power misses the lower limit of 204 by 1.8%, the rest passes. BTE 22.8 to 29.5%, exhaust 1105 K.
+
+### Looked at after run 2, all on the K20A2
+
+- **Heat to the intake air.** Port measurements give more heat transfer than the law for long smooth pipes. The runners already have 1.7 times that law. Nothing changed.
+- **Knock.** The K20A2 never knocks in the model, not even on 88 octane, which no real 11:1 engine would stand. Along the end gas of 2000 to 6500 rpm the ignition table gives delays 1.6 to 2.4 times those of Douaud and Eyzat, which were fitted to knocking engines. The table follows the specified mechanism, which matches its reference data to 0.03%, so it stays. By Douaud and Eyzat's law the K20A2 would be knock limited at 2000 rpm (their integral reaches 0.99 with 8% unburned), not at 3000 (0.77) or 6500 (0.65). It can't explain the missing power. **A known weakness: the model knocks too late.**
+- **Grid.** Cells from 12 down to 2.5 mm change K20A2 power by less than 0.5%. Not the cause.
+- **Throttle.** Wrong physics, found and fixed: the inlet duct ended in a small volume before the plate, where the air lost its velocity head and had to be sped up again. A real duct runs straight into the throttle body. New stage 4 test "Throttle at the end of a duct" against exact nozzle flow: 19.7% too little air at 75% open before, 0.3% after. The K20A2 gained 1.3% power.
+
+The same fit was then run again on the K20A2 with the same score, and the same rule for the last choice, the best margin of both peak speeds. Frozen for run 3:
+
+| Constant | Frozen value | Allowed |
+|---|---|---|
+| Turbulence intensity | 0.9 | 0.5 to 2 |
+| Turbulence decay | 1.0 | 0.5 to 2 |
+| Wall heat | 1.5 | 0.8 to 2 |
+| Friction A | 0.20 bar | 0.2 to 0.6 |
+| Friction C | 0.094 bar/(m/s) | 0.04 to 0.12 |
+| Valve discharge | 0.96 | 0.85 to 1.15 |
+
+The K20A2 now gives 188.5 hp at 7750 rpm and 136.5 lb-ft at 6750 rpm. As before both speeds pass by about 0.1% of power or torque.

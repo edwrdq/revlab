@@ -37,6 +37,7 @@ class Live {
   std::atomic<double> rpm{0}, torque_Nm{0}, plate{0}, manifold_Pa{0}, spark_deg{0}, seconds{0}, peak_out{0};
   std::atomic<bool> limiting{false};
   std::atomic<double> spark_busy_s{0};  // CPU time of the spark thread
+  void set_speed(double rpm);       // before the first generate: go on from here instead of from idle
   int coarseness() const { return level_; }
   int cells() const { return e_->cells(); }
   void view(LiveView& v);

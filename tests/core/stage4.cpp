@@ -254,6 +254,32 @@ TEST(4, "Collector") {
   }
 }
 
+// A duct without losses that runs straight into a throttle plate: the plate must pass what a nozzle fed from the outside air passes.
+TEST(4, "Throttle at the end of a duct") {
+  const GasModel g(1.0);
+  for (double open : {0.2, 0.5, 0.75}) {
+    PipeNet n(g);
+    n.add(smooth(0.5, .07, .07), 0.02);
+    Reservoir a, b; a.set(1e5, 300, g.mix(0, 0), 0, 0); b.set(0.97e5, 300, g.mix(0, 0), 0, 0);
+    Volume v; v.V = 2.5e-4; v.fill(g, 1e5, 300, 0, 0);
+    n.pipes[0].end[0] = {&a, 1, 0, 0, 1}; n.pipes[0].end[1] = {&v.res, 1, 0, 0, 1};
+    n.fill(0, 1e5, 300, 0, 0); n.finish();
+    const double A = open * n.area(0, 0);
+    double t = 0, sum = 0; int k = 0;
+    while (t < 1.0) {
+      const double dt = n.max_dt(0.8);
+      n.step(dt);
+      const double q = orifice(v.res, b, A, dt, v.head);
+      v.update(g, dt); t += dt;
+      if (t > 0.8) { sum += q; k++; }
+    }
+    const double exact = 1e5 / std::sqrt(a.R * 300) * A * exact_psi(0.97, a.gamma);
+    char w[80];
+    snprintf(w, sizeof w, "plate open to %.0f%% of the duct: flow %.4f kg/s, exact %.4f, error", 100 * open, sum / k, exact);
+    check_max(w, 100 * std::fabs(sum / k / exact - 1), 1, "%");
+  }
+}
+
 // A valve end is solved from the last step's answer. Whatever the last step was, the answer must be the one a cold start gives.
 TEST(4, "Pipe end after a sudden change") {
   const GasModel g(1.0);

@@ -19,6 +19,7 @@ App::~App() { audio_.stop(); }
 
 Json App::start_engine(const std::string& id, bool null_device, int coarseness) {
   Json r = Json::object();
+  std::shared_ptr<Live> before;
   if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) return r.set("error", "no such engine");
   try {
     if (!tables_) tables_ = std::make_shared<const Tables>(Tables::load(data_dir_ + "/tables.bin"));
@@ -27,9 +28,15 @@ Json App::start_engine(const std::string& id, bool null_device, int coarseness) 
     auto next = std::make_shared<Live>(s, tables_, Live::Spark::Thread, coarseness);
     if (coarseness < 0 || engine_id_ != id) note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
     else note_ = "Live model coarsened to keep up";
+    if (coarseness >= 0 && engine_id_ == id) before = live_;
     live_ = next; spec_ = s; engine_id_ = id;
   } catch (const std::exception& e) { return r.set("error", std::string(e.what())); }
   load_ = load_busy_ = load_made_ = 0;
+  if (before) {  // the same engine on a coarser grid: carry on where it was
+    live_->throttle = before->throttle.load(); live_->pull_rpm_s = before->pull_rpm_s.load();
+    live_->hold_rpm = before->hold_rpm.load() > 0 ? before->rpm.load() : 0;
+    live_->set_speed(before->rpm.load());
+  }
   Live* e = live_.get();
   if (!audio_.start([e](float* o, int n) { e->generate(o, n); }, null_device)) return r.set("error", "no sound device could be opened");
   if (audio_.is_null && !null_device) note_ = "No sound device found: running silently";
@@ -44,11 +51,7 @@ void App::watch_load() {
   if (made - load_made_ < 1.0) return;
   load_ = (busy - load_busy_) / (made - load_made_);
   load_busy_ = busy; load_made_ = made;
-  if (load_ > 0.92 && live_->coarseness() < 2) {
-    const double t = live_->throttle.load();
-    start_engine(engine_id_, audio_.is_null, live_->coarseness() + 1);
-    if (live_) live_->throttle = t;
-  }
+  if (load_ > 0.92 && live_->coarseness() < 2) start_engine(engine_id_, audio_.is_null, live_->coarseness() + 1);
 }
 
 Json App::command(const std::string& line) {

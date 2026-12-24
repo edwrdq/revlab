@@ -21,13 +21,16 @@ double nozzle_psi(double r, const NozzleGamma& g) {
   const double end = std::sqrt(1 - g.r_c) / g.psi_c - 1;
   return g.psi_c * std::sqrt(1 - x * x) * (1 + end * x * x);
 }
-double orifice(Reservoir& a, Reservoir& b, double area, double dt) {
-  Reservoir &hi = a.p >= b.p ? a : b, &lo = a.p >= b.p ? b : a;
-  const double m = area * hi.p / std::sqrt(hi.R * hi.T) * nozzle_psi(lo.p / hi.p, nozzle_gamma(hi.gamma));
+double orifice(Reservoir& a, Reservoir& b, double area, double dt, double head) {
+  const double pa = a.p + head;
+  const bool on = pa >= b.p;  // head is never negative, so otherwise a.p < b.p and the flow goes back
+  Reservoir &hi = on ? a : b, &lo = on ? b : a;
+  const double ph = on ? pa : b.p, pl = on ? b.p : a.p;
+  const double m = area * ph / std::sqrt(hi.R * hi.T) * nozzle_psi(pl / ph, nozzle_gamma(hi.gamma));
   const double d = m * dt;
   hi.dm -= d; hi.dmf -= d * hi.yf; hi.dmb -= d * hi.yb; hi.dH -= d * hi.h; hi.out += d;
   lo.dm += d; lo.dmf += d * hi.yf; lo.dmb += d * hi.yb; lo.dH += d * hi.h;
-  return a.p >= b.p ? m : -m;
+  return on ? m : -m;
 }
 
 void Volume::fill(const GasModel& g, double p0, double T0, double yf, double yb) {

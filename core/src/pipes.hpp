@@ -23,8 +23,9 @@ struct Reservoir {  // gas at rest that pipe ends and orifices see
     p = p_Pa; T = T_K; R = m.R; gamma = 1 + m.R / m.cv(T_K); h = m.enthalpy(T_K); yf = y_fuel; yb = y_burned;
   }
 };
-// Flow from a to b through an effective area, for one step. Returns kg/s.
-double orifice(Reservoir& a, Reservoir& b, double area_eff, double dt);
+// Flow from a to b through an effective area, for one step. Returns kg/s. head: dynamic pressure of the gas in a, when a
+// is a stretch of pipe that leads straight to the opening. Only flow from a to b can use it.
+double orifice(Reservoir& a, Reservoir& b, double area_eff, double dt, double head = 0);
 
 struct Volume {  // a plenum or junction
   double V = 1e-3, m[kLumps] = {}, U = 0, T = 300, p = 1e5;
