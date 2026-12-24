@@ -50,3 +50,19 @@ A measured F20C cam card and manifold drawings would settle the second point.
 **Best explanation.** The test was written for engines with equal headers, where any limit passes. A real flat-plane V8 with unequal headers also has half orders. A measured set of header lengths would settle it.
 
 For a short time the test passed because it ran without variation while the app ran with it. That was wrong and is undone: it now tests what the app plays.
+
+## 4. Stage R3: peak torque of the Renesis High Power
+
+**141.5 lb-ft (192 N m) at 5750 rpm against a lower limit of 143.1.** Target 159 at 5500. Power (220 of 238 hp), both peak speeds and every blind Standard Power check pass.
+
+1. Constants as first written: 71 lb-ft at 5500 rpm. The best corner of the allowed ranges gave 117. Fitting alone could not do it.
+2. Turbulence of the slot by the same law as in the pistons, in place of a wall friction estimate: best corner 128 lb-ft at 5500 rpm. The burn went from 109 to 61 degrees.
+3. A runner for each intake port instead of one wide pipe for all: best corner 140 lb-ft at 5500 rpm.
+4. Fit of all five constants inside their ranges, 34 runs: 141.5 lb-ft. All five end on the edge of their range.
+
+**Best explanation.** Two things, both about 5 to 10%:
+- Too much heat goes to the walls: 18 to 22% of the fuel's energy. The rotor takes 8%, where NASA's fitted model has 4.5%.
+- The intake runner's length is a guess of 420 mm. At 700 mm the model gives 163 lb-ft at 5500 rpm.
+
+Neither was used. A lower heat range or a longer runner would pass the test, but only by picking the answer. Mazda's drawing of the intake, or a measured heat balance of a 13B, would settle it.
+

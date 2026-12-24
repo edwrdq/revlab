@@ -198,3 +198,8 @@ The estimates and ranges above were committed first (ad8a879). These two model c
 ## Standard Power runs
 
 Every run for power or torque, in order.
+
+1. Commit ddfc198, constants as frozen: **197.0 hp at 8000 rpm, 142.9 lb-ft at 6000 rpm.** Targets 197 hp at 7200 and 164 lb-ft at 5000. Every check passes. Torque is 13% low, close to its limit of 15%, and both peaks come 800 to 1,000 rpm late.
+2. Same commit, power only, 7750 to 9000 rpm: is 8000 a true peak or only the end of the test's sweep? It is one: 196.4, 197.0, 196.4, 193.4, 188.6, 181.9 hp.
+
+That power agrees to the last digit is luck: High Power, with the same constants, is 7% low.
