@@ -3,6 +3,7 @@
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
 use tauri::{ipc::Response, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 extern "C" {
     fn rl_create(data_dir: *const c_char) -> *mut c_void;
@@ -29,8 +30,9 @@ impl Core {
         Core(p)
     }
     fn text(&self, f: impl Fn(*mut c_char, usize) -> usize) -> String {
-        let mut b = vec![0u8; 1 << 16];
-        f(b.as_mut_ptr().cast(), b.len());
+        let mut b = vec![0u8; 1 << 18];
+        let need = f(b.as_mut_ptr().cast(), b.len());
+        debug_assert!(need < b.len(), "reply cut short");
         CStr::from_bytes_until_nul(&b).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }
     fn command(&self, line: &str) -> String {
@@ -55,6 +57,21 @@ fn frame(core: State<Core>, w: i32, h: i32) -> Response {
     Response::new(b)
 }
 
+// The system's own file dialogs. None: cancelled. Tests can't press buttons outside the page, so they give the answer
+// in REVLAB_DIALOG.
+#[tauri::command(async)]
+fn pick_file(app: tauri::AppHandle, save_as: Option<String>) -> Option<String> {
+    if let Ok(p) = std::env::var("REVLAB_DIALOG") {
+        return Some(p);
+    }
+    let d = app.dialog().file().add_filter("revlab engine", &["revlab"]);
+    let p = match save_as {
+        Some(name) => d.set_title("Save engine as").set_file_name(name).blocking_save_file(),
+        None => d.set_title("Open engine").blocking_pick_file(),
+    };
+    p.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
+}
+
 fn dev_data() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data")
 }
@@ -69,13 +86,14 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let packed = app.path().resource_dir().map(|d| d.join("data")).unwrap_or_default();
             let data = if packed.join("engines").is_dir() { packed } else { dev_data() };
             app.manage(Core::new(&data));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![command, state, frame])
+        .invoke_handler(tauri::generate_handler![command, state, frame, pick_file])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }

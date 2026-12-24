@@ -1,6 +1,7 @@
 // The live engine: the same Engine as Solve on a coarser grid, stepped at the sound rate, with a turning crank, an idle
 // controller, a rev limiter and the sound at the tailpipes and the intake mouth.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <memory>
@@ -14,6 +15,18 @@ struct LiveView {  // what the window draws; a copy, so nothing waits for the so
   struct Cyl { float drop = 0, stroke = 1, p_bar = 0, T_K = 300, burned = 0, lift_in = 0, lift_ex = 0; int bank = 0; bool fire = false; };
   std::vector<Cyl> cyl;
   std::string name;
+};
+
+// One whole cycle of every chamber with the zones of the thermodynamic model: what a picture can show without a field solution.
+struct ZoneCycle {
+  static constexpr int kBins = 240;
+  struct At { float p_bar = 1, T_u = 300, T_b = 300, burned = 0; };  // burned: share of the volume behind the flame
+  std::vector<At> at;                          // kBins per chamber, by its own angle
+  std::vector<Walls> wall;
+  std::vector<double> ring_mm2, seal_wear;
+  double rpm = 0;
+  bool ready = false;                          // every chamber has been through a cycle
+  const At& get(int chamber, double share) const { const int k = int(share * kBins); return at[size_t(chamber * kBins + (k < 0 ? 0 : k >= kBins ? kBins - 1 : k))]; }  // share of the cycle, 0 to 1
 };
 
 class Live {
@@ -50,6 +63,8 @@ class Live {
   int threads() const { return 1 + (team_ != nullptr) + worker_.joinable(); }
   int cells() const { return e_->cells(); }
   void view(LiveView& v);
+  bool cycle(ZoneCycle& c);                      // the newest, if every chamber has been through one
+  void start_at(double rpm, double plate) { e_->omega = std::max(rpm, 0.5 * spec_.idle_rpm) * 2 * kPi / 60; plate_ = throttle = plate; }  // before the first generate(): takes over from another engine
   const Engine& engine() const { return *e_; }  // only while generate() isn't running
   void wear_seal(int chamber, double times) { e_->seal_wear[size_t(chamber)] = times; }  // rotary, trailing apex seal of a chamber; the same
   // What knock has done to it, kept when the engine is rebuilt after a change of its parts. Sizes that don't fit are left out.
@@ -111,5 +126,10 @@ class Live {
   int shot_w_ = 0, shot_r_ = 1;
   std::atomic<int> shot_ready_{2};
   std::mutex reader_mutex_;  // between readers only
+  // The same for whole cycles: the chambers are written down one after another, a cycle each.
+  void write_down();
+  ZoneCycle zone_[3];
+  int zone_w_ = 0, zone_r_ = 1, rec_cyl_ = 0, rec_bin_ = -1;
+  std::atomic<int> zone_ready_{2};
 };
 }  // namespace rl

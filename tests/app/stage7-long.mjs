@@ -6,8 +6,8 @@ const app = await App.start();
 const engine = () => app.run('const s = await revlab.state(); return { ...s.engine, audio: s.audio };');
 try {
   await sleep(500);
-  await app.js(`const v = document.getElementById('volume'); v.value = 1; v.dispatchEvent(new Event('input'));`);
-  await app.click('#run');
+  await app.type('#command', 'VOLUME,1\uE007');
+  await app.click('#sound');
   await sleep(1000);
   await app.js('revlab.view.reset()');
   const steps = [['throttle 0', 6], ['throttle 1', 4], ['throttle 0', 5], ['throttle 0.3', 5], ['pull', 14], ['throttle 0.05', 6]];

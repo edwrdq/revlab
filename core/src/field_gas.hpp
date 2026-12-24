@@ -79,6 +79,7 @@ struct GasOptions {
   double from_deg = -1, turn_deg = -1;             // default: from the opening of the exhaust, a cycle and a quarter
   std::atomic<bool>* stop = nullptr;
   std::atomic<double>* done = nullptr;             // 0 to 1
+  void (*on_thread)() = nullptr;                   // called first by every thread
 };
 GasOptions field_mesh(const EngineSpec& s, double rpm);  // as fine as a minute on 4 threads allows
 struct FieldPorts {                                // where ports lie, in the frame of the housing or the head

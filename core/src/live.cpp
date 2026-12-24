@@ -86,6 +86,32 @@ void Live::build(int level) {
   ahead_.assign(kAhead, 0.f); ahead_i_ = 0; limit_gain_ = 1;
   p_map_ = 0; hold_ = 0; rate_ = 0; last_rpm_ = 1.3 * spec_.idle_rpm;
   for (auto& v : shot_) v.assign(size_t(spec_.cylinders), {});
+  for (auto& z : zone_) { z.at.assign(size_t(spec_.cylinders * ZoneCycle::kBins), {}); z.wall.assign(size_t(spec_.cylinders), {}); z.ring_mm2 = e_->ring_mm2; z.seal_wear = e_->seal_wear; z.ready = false; }
+  rec_cyl_ = 0; rec_bin_ = -1;
+}
+// One chamber at a time and once a sample, so it costs next to nothing.
+void Live::write_down() {
+  const Engine& e = *e_;
+  const int bin = std::min(int(e.local_angle(rec_cyl_) / e.chamber().cycle() * ZoneCycle::kBins), ZoneCycle::kBins - 1);
+  ZoneCycle& z = zone_[zone_w_];
+  if (bin < rec_bin_) {  // past the end of its cycle: the next chamber, and after the last one hand over
+    z.wall[size_t(rec_cyl_)] = e.walls(rec_cyl_); z.ring_mm2[size_t(rec_cyl_)] = e.ring_mm2[size_t(rec_cyl_)]; z.seal_wear[size_t(rec_cyl_)] = e.seal_wear[size_t(rec_cyl_)];
+    rec_bin_ = -1;
+    if (++rec_cyl_ == spec_.cylinders) { rec_cyl_ = 0; z.rpm = e.crank_rpm(); z.ready = true; zone_w_ = zone_ready_.exchange(zone_w_ | kFresh) & 3; }
+    return;
+  }
+  if (rec_bin_ < 0 && bin > 2) return;           // wait for its cycle to begin
+  const Cylinder& c = e.cylinder(rec_cyl_);
+  const ZoneCycle::At a{float(c.p * 1e-5), float(c.two_zone ? c.T_u : c.T), float(c.two_zone ? c.T_b : c.T), float(c.two_zone ? c.V_b / c.V : 0)};
+  for (int k = std::max(rec_bin_, 0); k <= bin; k++) z.at[size_t(rec_cyl_ * ZoneCycle::kBins + k)] = a;
+  rec_bin_ = bin;
+}
+bool Live::cycle(ZoneCycle& c) {
+  std::lock_guard<std::mutex> l(reader_mutex_);
+  if (zone_ready_.load() & kFresh) zone_r_ = zone_ready_.exchange(zone_r_) & 3;
+  if (!zone_[zone_r_].ready) return false;
+  c = zone_[zone_r_];
+  return true;
 }
 bool Live::coarsen() {
   delete spent_.exchange(nullptr);
@@ -222,6 +248,7 @@ void Live::generate(float* out, int n) {
     const int closed_before = e_->closings();
     double qo[2], qi;
     step_sample(qo, qi);
+    write_down();
     since_spark_ += dt;
     // The sound is the change of the flow. The same gas laid out in longer cells flows a little differently at the mouth;
     // that step is not a change in time.

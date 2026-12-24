@@ -7,11 +7,11 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "revlab", "width": 1100, "height": 760, "minWidth": 760, "minHeight": 560, "backgroundColor": "#aeb7bf" }
+      { "title": "revlab", "width": 1440, "height": 900, "minWidth": 480, "minHeight": 420, "decorations": false, "backgroundColor": "#aeb7bf" }
     ],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
-  "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png"] }
+  "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png"], "resources": { "../data/engines": "data/engines", "../data/tables.bin": "data/tables.bin" } }
 }

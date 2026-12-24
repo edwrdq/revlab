@@ -22,7 +22,7 @@ export const finish = () => process.exit(failed || !passed ? 1 : 0);
 async function hiddenScreen() {
   if (process.env.REVLAB_SHOW || !process.env.XDG_RUNTIME_DIR) return null;
   const socket = `revlab-test-${process.pid}`, home = mkdtempSync(tmpdir() + '/revlab-kwin-');
-  const p = spawn('dbus-run-session', ['--', 'kwin_wayland', '--virtual', '--width', '1280', '--height', '900', '--socket', socket, '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'],
+  const p = spawn('dbus-run-session', ['--', 'kwin_wayland', '--virtual', '--width', '1600', '--height', '1000', '--socket', socket, '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'],
     { stdio: 'ignore', detached: true, env: { ...process.env, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, XDG_DATA_HOME: home, WAYLAND_DISPLAY: '', DISPLAY: '' } });
   let gone = false;
   p.on('error', () => { gone = true; }); p.on('exit', () => { gone = true; });
@@ -73,7 +73,8 @@ export class App {
     return r.v;
   }
   async find(css) { const e = await this.call('POST', this.session + '/element', { using: 'css selector', value: css }); return Object.values(e)[0]; }
-  async click(css) { return this.call('POST', `${this.session}/element/${await this.find(css)}/click`, {}); }
+  // Scrolled to first, as a user would.
+  async click(css) { await this.js(`document.querySelector(arguments[0])?.scrollIntoView({ block: 'nearest' })`, css); return this.call('POST', `${this.session}/element/${await this.find(css)}/click`, {}).catch((e) => { throw new Error(`${css}: ${e.message}`); }); }
   async type(css, text) { const id = await this.find(css); await this.call('POST', `${this.session}/element/${id}/clear`, {}); return this.call('POST', `${this.session}/element/${id}/value`, { text }); }
   // A real key press or release, through the window's own input path.
   async key(k, down) { return this.call('POST', this.session + '/actions', { actions: [{ type: 'key', id: 'keys', actions: [{ type: down ? 'keyDown' : 'keyUp', value: k }] }] }); }

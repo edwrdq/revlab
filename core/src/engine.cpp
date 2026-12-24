@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <list>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -35,23 +36,46 @@ static double normal(uint64_t& s) {
   return t;
 }
 
+static RotorGeometry rotor_geometry(const EngineSpec& s) {
+  RotorGeometry g;
+  g.e_m = s.eccentricity_mm * 1e-3; g.R_m = s.radius_mm * 1e-3; g.b_m = s.width_mm * 1e-3; g.compression = s.compression;
+  return g;
+}
+// The tables of a rotary's chamber and ports take half a second to work out, and Solve and the live engine want the same
+// ones many times over. The last few are kept.
+template <class T, class Make> static std::shared_ptr<const T> remembered(const std::vector<double>& key, Make make) {
+  static std::mutex m;
+  static std::list<std::pair<std::vector<double>, std::shared_ptr<const T>>> kept;
+  std::lock_guard<std::mutex> l(m);
+  for (auto i = kept.begin(); i != kept.end(); ++i) if (i->first == key) { kept.splice(kept.begin(), kept, i); return kept.front().second; }
+  kept.emplace_front(key, make());
+  if (kept.size() > 4) kept.pop_back();
+  return kept.front().second;
+}
+std::shared_ptr<const WorkingChamber> make_chamber(const EngineSpec& s, const Calibration& cal) {
+  if (s.rotary()) return remembered<RotorChamber>({s.eccentricity_mm, s.radius_mm, s.width_mm, s.compression, s.split_deg, cal.rotary.slot_turbulence, double(s.leading_plug), double(s.trailing_plug)},
+    [&] { return std::make_shared<const RotorChamber>(rotor_geometry(s), s.split_deg * rl::kDeg, cal.rotary.slot_turbulence, s.leading_plug, s.trailing_plug); });
+  CrankGeometry geo;
+  geo.bore_m = s.bore_mm * 1e-3; geo.stroke_m = s.stroke_mm * 1e-3; geo.rod_m = s.rod_mm * 1e-3; geo.pin_offset_m = s.pin_offset_mm * 1e-3;
+  geo.compression = s.compression; geo.valve_angle_rad = s.valve_angle_deg * rl::kDeg;
+  return std::make_shared<PistonChamber>(geo, std::make_shared<Chamber>(geo), s.recip_kg);
+}
+std::unique_ptr<Openings> make_openings(const EngineSpec& s, const Calibration& cal) {
+  if (s.rotary()) {
+    std::vector<double> key{s.eccentricity_mm, s.radius_mm, s.width_mm, s.compression};
+    auto add = [&](const RotorPort& p) { for (double v : {p.area_cm2, p.open_deg, p.close_deg, p.from_rpm, double(p.peripheral), p.bridge_cm2, p.bridge_open_deg, p.bridge_close_deg}) key.push_back(v); };
+    for (auto& p : s.intake_ports) add(p);
+    add(s.exhaust_port);
+    return std::make_unique<RotorPorts>(*remembered<RotorPorts>(key, [&] { return std::make_shared<const RotorPorts>(rotor_geometry(s), s); }));
+  }
+  return std::make_unique<PistonValves>(s, cal.valve_discharge);
+}
+
 Engine::Engine(EngineSpec spec, std::shared_ptr<const Tables> tables, const Calibration& cal, const Grid& grid, const Ambient& amb)
     : s_(std::move(spec)), tab_(std::move(tables)), cal_(cal), amb_(amb), gas_(std::make_shared<GasModel>(14.7 / s_.afr)), net_(*gas_, grid.single) {
   afr_ = s_.afr;
-  if (s_.rotary()) {
-    RotorGeometry g;
-    g.e_m = s_.eccentricity_mm * 1e-3; g.R_m = s_.radius_mm * 1e-3; g.b_m = s_.width_mm * 1e-3; g.compression = s_.compression;
-    const RotaryCalibration& q = cal_.rotary;
-    cal_.wall_heat = q.wall_heat; cal_.friction_A_Pa = q.friction_A_Pa; cal_.friction_C_Pa_s_m = q.friction_C_Pa_s_m;
-    chamber_ = std::make_shared<RotorChamber>(g, s_.split_deg * rl::kDeg, q.slot_turbulence, s_.leading_plug, s_.trailing_plug);
-    ports_ = std::make_unique<RotorPorts>(g, s_);
-  } else {
-    CrankGeometry geo;
-    geo.bore_m = s_.bore_mm * 1e-3; geo.stroke_m = s_.stroke_mm * 1e-3; geo.rod_m = s_.rod_mm * 1e-3; geo.pin_offset_m = s_.pin_offset_mm * 1e-3;
-    geo.compression = s_.compression; geo.valve_angle_rad = s_.valve_angle_deg * rl::kDeg;
-    chamber_ = std::make_shared<PistonChamber>(geo, std::make_shared<Chamber>(geo), s_.recip_kg);
-    ports_ = std::make_unique<PistonValves>(s_, cal_.valve_discharge);
-  }
+  if (s_.rotary()) { const RotaryCalibration& q = cal_.rotary; cal_.wall_heat = q.wall_heat; cal_.friction_A_Pa = q.friction_A_Pa; cal_.friction_C_Pa_s_m = q.friction_C_Pa_s_m; }
+  chamber_ = make_chamber(s_, cal_); ports_ = make_openings(s_, cal_);
   for (double a : s_.firing_angles_deg()) fire_.push_back(a * rl::kDeg);
   const size_t n = size_t(s_.cylinders);
   now_.resize(n); last_.resize(n); walls_.resize(n); cres_.resize(n); spark_.assign(n, NAN); spark_follow_.assign(n, 0); ivc_.assign(n, 0); open_in_.assign(n, 0); open_ex_.assign(n, 0); p_exh_work_.assign(n, 0);

@@ -1,60 +1,292 @@
 #include "app.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <sstream>
-#include <algorithm>
+#include "notes.hpp"
 #include "presets.hpp"
+#include "prompt.hpp"
 #include "scenes.hpp"
 
 namespace rl {
-static double now_s() {
-  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+static constexpr double kHp = 745.69987, kLbFt = 1.3558179;
+double App::now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 double self_test_value(double x) {
   double s = 0;
   for (int k = 1; k <= 1000; k++) s += std::sin(k * x) / (k * std::sqrt(double(k)));
   return s;
 }
+static std::string upper(std::string s) { for (char& c : s) c = char(toupper(c)); return s; }
 
-App::App(std::string d) : data_dir_(std::move(d)) {}
-App::~App() { audio_.stop(); }
-
-Json App::start_engine(const std::string& id, bool null_device, int coarseness) {
-  Json r = Json::object();
-  if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) return r.set("error", "no such engine");
-  try {
-    if (!tables_) tables_ = std::make_shared<const Tables>(Tables::load(data_dir_ + "/tables.bin"));
-    const EngineSpec s = EngineSpec::load(data_dir_ + "/engines/" + id + ".json");
-    audio_.stop();
-    auto next = std::make_shared<Live>(s, tables_, Live::Spark::Thread, coarseness, 1, 1);
-    note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
-    live_ = next; spec_ = s; engine_id_ = id;
-  } catch (const std::exception& e) { return r.set("error", std::string(e.what())); }
-  load_ = load_busy_ = load_made_ = 0;
-  Live* e = live_.get();
-  if (!audio_.start([e](float* o, int n) { e->generate(o, n); }, null_device)) return r.set("error", "no sound device could be opened");
-  if (audio_.is_null && !null_device) note_ = "No sound device found: running silently";
-  view_ = "engine";
-  return r.set("engine", spec_.name).set("coarseness", live_->coarseness());
+App::App(std::string d) : data_dir_(std::move(d)), job_([this](const std::string& t, bool bad) { say(t, bad); }) {
+  saved_ = model_.to_file(); code_ = model_.code(); fresh_parts();
+  say("  This is " + model_.spec().title() + ". Change it on the left or type a command. HELP lists them.");
+}
+App::~App() {
+  { std::lock_guard<std::mutex> l(mutex_); quit_ = true; }
+  wake_.notify_all();
+  if (builder_.joinable()) builder_.join();
+  job_.stop();
+  audio_.stop();
+}
+std::shared_ptr<const Tables> App::tables() { if (!tables_) tables_ = std::make_shared<const Tables>(Tables::load(data_dir_ + "/tables.bin")); return tables_; }
+Model::Loader App::loader() const {
+  return [dir = data_dir_](const std::string& id) {
+    if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) throw std::runtime_error("there is no example \"" + id + "\"");
+    std::ifstream f(dir + "/engines/" + id + ".json"); if (!f) throw std::runtime_error("there is no example \"" + id + "\"");
+    std::stringstream s; s << f.rdbuf(); return Json::parse(s.str());
+  };
 }
 
+// ---- log ----
+void App::say(const std::string& text, bool bad, const std::string& key) {
+  std::lock_guard<std::mutex> l(log_mutex_);
+  if (!key.empty() && !log_.empty() && log_.back().key == key) log_.pop_back();  // one line for a button pressed many times
+  std::istringstream in(text);
+  for (std::string t; std::getline(in, t);) log_.push_back({t, bad, key});
+  if (log_.size() > 600) log_.erase(log_.begin(), log_.begin() + 200);
+  log_rev_++;
+}
+
+// ---- model ----
+void App::fresh_parts() { const auto& s = model_.spec(); ring_.assign(size_t(s.cylinders), 0.0); seal_.assign(size_t(s.cylinders), 1.0); wear_said_ = false; }
+void App::changed() {
+  const std::string c = model_.code();
+  if (c == code_) return;
+  code_ = c; form_rev_++;
+  if (job_.busy() && !current()) job_.only_curve();
+  if (ring_.size() != size_t(model_.spec().cylinders)) fresh_parts();
+  if (show_ > model_.spec().pipes_in()) show_ = 0;
+  want_build(0.25);
+}
+void App::load(Model m) {
+  if (dirty_ && model_.code() != m.code()) say("  The engine before, not saved: LOAD," + model_.code());
+  model_ = std::move(m); code_.clear(); show_ = 0; fresh_parts(); changed();
+  say("  Loaded " + (model_.base_id().empty() ? "" : model_.spec().name + ": ") + model_.spec().title() + ".");
+}
+bool App::current() const { const auto s = job_.now(); return s && s->code == code_; }
+std::string App::status() const {
+  std::string t;
+  const auto s = job_.now();
+  if (job_.busy()) t = job_.status();
+  else if (!s) t = "Press Solve";
+  else if (!current()) t = "Model changed. Press Solve.";
+  else if (job_.failed()) t = job_.status();
+  else t = s->complete ? "Solved" : "Stopped. Press Solve.";
+  if (!note_.empty()) t += (t.back() == '.' ? " " : ". ") + note_;
+  return t;
+}
+void App::solve() {
+  const auto s = job_.now(); const EngineSpec& e = model_.spec();
+  const int unit = show_ > 0 ? show_ - 1 : 0, chamber = e.rotary() ? 3 * unit : unit;
+  SolveJob::Order o; o.spec = e; o.code = code_; o.ring_mm2 = ring_; o.seal_wear = seal_; o.chamber = chamber;
+  if (current() && s->complete && solved_ring_ == ring_ && solved_seal_ == seal_) {
+    const bool have = s->field.count(chamber) > 0;
+    if (job_.busy()) { say("  Already at it."); return; }
+    if (have) { say("  Nothing has changed since the last Solve."); return; }
+    char b[96]; snprintf(b, sizeof b, "  The curves still hold. Solving fields of %s %d.", e.rotary() ? "rotor" : "cylinder", unit + 1); say(b);
+    o.known = s;
+  } else if (s && s->complete) before_ = s;
+  try { o.tables = tables(); } catch (const std::exception& x) { say(std::string("  Could not solve: ") + x.what() + ".", true); return; }
+  solved_ring_ = ring_; solved_seal_ = seal_;
+  job_.start(std::move(o));
+}
+
+void App::run(const std::string& text, bool typed) {
+  std::vector<std::string> w(1);
+  for (char c : text) if (c == ',' || c == '=' || isspace(static_cast<unsigned char>(c))) { if (!w.back().empty()) w.emplace_back(); } else w.back() += c;
+  if (w.back().empty()) w.pop_back();
+  if (w.empty()) return;
+  w[0] = upper(w[0]);
+  const std::string c = w[0], a = w.size() > 1 ? upper(w[1]) : "", key = typed ? "" : c;
+  std::string all = c; for (size_t i = 1; i < w.size(); i++) all += "," + (c == "LOAD" || c == "EXAMPLE" ? w[i] : upper(w[i]));
+  auto need_one = [&](const char* what) { say("> " + all); say(std::string("  ") + c + " needs " + what + ".", true); };
+
+  std::vector<Model::Line> out;
+  if (model_.run(w, out)) {
+    if (typed && std::none_of(out.begin(), out.end(), [](auto& l) { return l.text.compare(0, 2, "> ") == 0; })) say("> " + all);
+    for (auto& l : out) say(l.text, l.bad, l.text.compare(0, 2, "> ") == 0 ? (key.empty() ? "" : l.text.substr(0, l.text.rfind(','))) : "");
+    changed(); return;
+  }
+  if (c == "SOLVE") { say("> SOLVE"); solve(); return; }
+  if (c == "STOP") { say("> STOP"); if (job_.busy()) job_.stop(); else say("  Nothing is being solved."); return; }
+  if (c == "SHARE") { say("> SHARE"); say("  Share code: " + code_); return; }
+  if (c == "LOAD" || c == "EXAMPLE" || c == "NEW") {
+    if (c != "NEW" && w.size() < 2) { need_one(c == "LOAD" ? "a share code" : "a name, such as v12"); return; }
+    say("> " + all);
+    try {
+      Model m = c == "NEW" ? Model() : c == "LOAD" ? Model::from_code(w[1], loader()) : Model::example(w[1], loader());
+      load(std::move(m)); path_.clear(); saved_ = model_.to_file(); dirty_ = false;
+    } catch (const std::exception& e) { say(std::string("  Not loaded: ") + e.what() + ".", true); }
+    return;
+  }
+  if (c == "PLOT") {
+    static const std::map<std::string, Plot> p{{"TEMP", Plot::Temperature}, {"TEMPERATURE", Plot::Temperature}, {"PRES", Plot::Pressure}, {"PRESSURE", Plot::Pressure}, {"VEL", Plot::Velocity}, {"VELOCITY", Plot::Velocity}, {"STRESS", Plot::Stress}, {"SOLID", Plot::Solid}};
+    const auto i = p.find(a); if (i == p.end()) { need_one("TEMP, PRES, VEL, STRESS or SOLID"); return; }
+    static const char* n[] = {"TEMP", "PRES", "VEL", "STRESS", "SOLID"};
+    plot_ = i->second; say(std::string("> PLOT,") + n[int(plot_)], false, key); return;
+  }
+  if (c == "SHOW") {
+    const int n = a == "ALL" ? 0 : atoi(a.c_str());
+    if (a != "ALL" && (n < 1 || n > model_.spec().pipes_in())) { need_one(("ALL or 1 to " + std::to_string(model_.spec().pipes_in())).c_str()); return; }
+    show_ = n; say("> SHOW," + (n ? std::to_string(n) : std::string("ALL")), false, key); return;
+  }
+  if (c == "MESH") { if (a != "ON" && a != "OFF") { need_one("ON or OFF"); return; } mesh_ = a == "ON"; say("> MESH," + a, false, key); return; }
+  if (c == "SOUND") {
+    if (a != "ON" && a != "OFF") { need_one("ON or OFF"); return; }
+    say("> SOUND," + a, false, key);
+    sound_on_ = a == "ON"; need();
+    if (sound_on_) {
+      audio_.volume = float(volume_);
+      if (!live_ || live_code_ != code_) want_build(0); else if (!audio_.running() && !start_sound(false)) say("  No sound device could be opened.", true);
+    } else { audio_.volume = 0; if (!sine_ && throttle_ <= 0 && live_ && live_->hold_rpm.load() <= 0) audio_.stop(); }
+    return;
+  }
+  if (c == "VOLUME") {
+    char* e = nullptr; const double v = strtod(a.c_str(), &e); if (a.empty() || *e) { need_one("a number, 0 to 100"); return; }
+    volume_ = std::clamp(v, 0.0, 100.0) / 100; if (sound_on_ || sine_) audio_.volume = float(volume_);
+    say("> VOLUME," + Model::short_number(100 * volume_), false, key); return;
+  }
+  if (c == "THROTTLE" || c == "PULL" || c == "HOLD") {
+    char* e = nullptr; const double v = strtod(a.c_str(), &e); if (c != "PULL" && (a.empty() || *e)) { need_one(c == "HOLD" ? "a speed, or 0 to let go" : "a number, 0 to 100"); return; }
+    say("> " + all, false, key); need();
+    if (!live_ || live_code_ != code_) { say("  The engine isn't running yet. Try again in a second.", true); want_build(0); return; }
+    if (!audio_.running()) start_sound(false);
+    if (c == "THROTTLE") { live_->pull_rpm_s = 0; live_->hold_rpm = 0; live_->throttle = throttle_ = std::clamp(v, 0.0, 100.0) / 100; }
+    else if (c == "HOLD") { live_->pull_rpm_s = 0; live_->hold_rpm = v > 0 ? std::clamp(v, 500.0, limit_rpm_) : 0; }
+    else { live_->throttle = throttle_ = 1; live_->pull_rpm_s = (limit_rpm_ - 1500) / 10; live_->hold_rpm = 1500; }
+    return;
+  }
+  if (c == "REPAIR") { say("> REPAIR"); const std::string n = wear_note(model_.spec(), ring_, seal_); fresh_parts(); live_code_.clear(); want_build(0); say(n.empty() ? "  Nothing was broken." : "  Rings, seals and pistons are new."); return; }
+  if (c == "CLEAR") { std::lock_guard<std::mutex> l(log_mutex_); log_.clear(); log_rev_++; return; }
+  if (c == "HELP") { say("> HELP"); say(Model::help()); return; }
+  say("> " + text); say("  Not a command. HELP lists them.", true);
+}
+
+// ---- live engine ----
+bool App::start_sound(bool null_device) {
+  playing_ = live_.get(); coming_ = nullptr; spent_.clear();
+  load_ = load_busy_ = load_made_ = 0; need();
+  keep_fast_cores_free(true);
+  audio_.volume = float(sound_on_ ? volume_ : 0);
+  const bool ok = audio_.start([this](float* o, int n) {
+    Live* a = playing_.load();
+    if (Live* b = coming_.exchange(nullptr)) {  // another engine takes over: one goes down while the other comes up, for 2 ms
+      float t[AudioOut::kBlock];
+      if (a) a->generate(o, n); else std::fill(o, o + n, 0.f);
+      b->generate(t, n);
+      for (int i = 0; i < n; i++) { const float w = float(i + 1) / float(n); o[i] += w * (t[i] - o[i]); }
+      playing_.store(b);
+    } else if (a) a->generate(o, n);
+    else std::fill(o, o + n, 0.f);
+  }, null_device);
+  if (ok && audio_.is_null && !null_device && sound_on_) note_ = "No sound device found: running silently";
+  return ok;
+}
+void App::adopt(std::shared_ptr<Live> next) {
+  note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
+  limit_rpm_ = model_.spec().limit_rpm; live_name_ = model_.spec().name;
+  if (audio_.running() && !sine_) { spent_.push_back(live_); live_ = next; coming_ = next.get(); need(); }
+  else if (!sine_) { live_ = next; start_sound(false); }
+}
+void App::want_build(double wait_s) {
+  want_build_ = true; build_at_ = now() + wait_s;
+  if (!builder_.joinable()) builder_ = std::thread([this] { builder(); });
+  wake_.notify_all();
+}
+// Makes the shapes of the picture and the live engine for a changed model, while the old engine goes on running.
+void App::builder() {
+  run_on_fast_cores();
+  std::unique_lock<std::mutex> l(mutex_);
+  for (;;) {
+    wake_.wait(l, [&] { return quit_ || want_build_; });
+    while (!quit_ && now() < build_at_) wake_.wait_for(l, std::chrono::duration<double>(build_at_ - now()));
+    if (quit_) return;
+    want_build_ = false;
+    const EngineSpec s = model_.spec(); const std::string code = code_; const int no = build_no_;
+    const std::vector<double> ring = ring_, seal = seal_;
+    std::shared_ptr<const Tables> tab;
+    try { tab = tables(); } catch (const std::exception& e) { note_ = e.what(); continue; }
+    building_ = true;
+    try {
+      if (shape_code_ != code) { l.unlock(); auto sh = std::make_shared<const SectionShape>(s); l.lock(); shape_ = sh; shape_code_ = code; }
+      if (!want_build_ && !sine_ && no == build_no_ && live_code_ != code) {
+        const double rpm = live_ && audio_.running() ? live_->rpm.load() : 0, thr = throttle_;
+        l.unlock();
+        auto next = std::make_shared<Live>(s, tab, Live::Spark::Thread, -1, 1, 1);
+        next->set_wear(ring, seal);
+        next->start_at(rpm > 0 ? std::min(rpm, s.limit_rpm) : 1.3 * s.idle_rpm, thr);
+        float b[AudioOut::kBlock]; for (int i = 0; i < 125; i++) next->generate(b, AudioOut::kBlock);  // a quarter of a second, so its pipes are already moving
+        l.lock();
+        if (!want_build_ && !quit_ && !sine_ && no == build_no_ && code == code_) { next->throttle = throttle_; live_code_ = code; adopt(next); }
+      }
+    } catch (const std::exception& e) { if (!l.owns_lock()) l.lock(); say(std::string("  This engine doesn't run: ") + e.what() + ".", true); }
+    building_ = false;
+  }
+}
 // If the sound thread needs nearly all the time there is, it goes on with a coarser grid, and the window says so.
-void App::watch_load() {
-  if (!live_ || !audio_.running()) return;
+void App::watch() {
+  keep_fast_cores_free(audio_.running());
+  spent_.erase(std::remove_if(spent_.begin(), spent_.end(), [&](auto& p) { return p.get() != playing_.load() && p.get() != coming_.load(); }), spent_.end());
+  if (!live_ || !audio_.running() || sine_) return;
   const double busy = audio_.generator_busy_s.load(), made = double(audio_.frames_made.load()) / AudioOut::kRate;
-  if (made - load_made_ < 1.0) return;
-  load_ = (busy - load_busy_) / (made - load_made_);
-  load_busy_ = busy; load_made_ = made;
-  if (load_ > 0.85 && live_->coarsen()) note_ = "Live model coarsened to keep up";
+  if (made - load_made_ >= 1.0) {
+    load_ = (busy - load_busy_) / (made - load_made_);
+    load_busy_ = busy; load_made_ = made;
+    if (load_ > 0.85 && playing_.load() == live_.get() && live_->coarsen()) note_ = "Live model coarsened to keep up";
+  }
+  ZoneCycle z;
+  if (live_->cycle(z)) {
+    if (live_code_ == code_ && z.ring_mm2.size() == ring_.size()) {
+      ring_ = z.ring_mm2; seal_ = z.seal_wear;
+      const std::string n = wear_note(model_.spec(), ring_, seal_);
+      if (!n.empty() && !wear_said_) { say("  " + n + " REPAIR mends it.", true); wear_said_ = true; }
+    }
+    zones_ = std::make_shared<const ZoneCycle>(std::move(z)); zones_code_ = live_code_;
+  }
+  // Without sound it only runs as long as somebody revs it, and a little longer to show how it idles.
+  if (throttle_ > 0 || live_->hold_rpm.load() > 0) need();
+  if (!sound_on_ && !building_ && now() - needed_at_ > 5 && zones_code_ == live_code_) audio_.stop();
 }
 
+// ---- commands from the page and the tests ----
 Json App::command(const std::string& line) {
   std::istringstream in(line);
   std::string c;
   in >> c;
   Json r = Json::object();
   std::lock_guard<std::mutex> lock(mutex_);
+  auto rest = [&] { std::string t; std::getline(in >> std::ws, t); return t; };
+  if (c == "run" || c == "do") { run(rest(), c == "run"); return r.set("code", code_); }  // typed, or done with the mouse
+  if (c == "hello") { if (!shape_ && !want_build_) want_build(0); return r.set("engine", model_.spec().title()); }
+  if (c == "form") return form().set("rev", form_rev_);
+  if (c == "log") {
+    std::lock_guard<std::mutex> l(log_mutex_);
+    Json a = Json::array(); for (auto& x : log_) a.arr.push_back(Json::object().set("t", x.text).set("bad", x.bad));
+    return r.set("lines", a).set("rev", log_rev_);
+  }
+  if (c == "results") return results();
+  if (c == "pressure") return pressure();
+  if (c == "still") { std::string v; in >> v; still_ = v == "1"; return r.set("still", still_); }
+  if (c == "open") {
+    const std::string p = rest();
+    try { Model m = Model::from_file(read_file(p), loader()); const std::string code = m.code(); say("> LOAD," + code); load(std::move(m)); path_ = p; saved_ = model_.to_file(); dirty_ = false; }
+    catch (const std::exception& e) { say("  Could not open " + p.substr(p.rfind('/') + 1) + ": " + e.what() + ".", true); return r.set("error", std::string(e.what())); }
+    return r.set("opened", p);
+  }
+  if (c == "save") {
+    std::string p = rest(); if (p.empty()) p = path_;
+    if (p.empty()) return r.set("error", "no file");
+    if (p.size() < 7 || p.compare(p.size() - 7, 7, ".revlab") != 0) p += ".revlab";
+    const std::string t = model_.to_file();
+    // written beside it first, so a full disk can't take the old file along
+    { std::ofstream f(p + ".part", std::ios::binary); f << t; f.flush(); if (!f) { std::remove((p + ".part").c_str()); say("  Could not save to " + p + ".", true); return r.set("error", "could not write"); } }
+    if (std::rename((p + ".part").c_str(), p.c_str()) != 0) { say("  Could not save to " + p + ".", true); return r.set("error", "could not write"); }
+    path_ = p; saved_ = t; dirty_ = false; say("  Saved to " + p.substr(p.rfind('/') + 1) + ".");
+    return r.set("saved", p);
+  }
   if (c == "calc") {
     double x = 0;
     if (!(in >> x)) return r.set("error", "calc needs a number");
@@ -63,37 +295,50 @@ Json App::command(const std::string& line) {
   if (c == "volume") {
     double v = 0;
     if (!(in >> v)) return r.set("error", "volume needs a number from 0 to 1");
-    audio_.volume = float(std::min(1.0, std::max(0.0, v)));
-    return r.set("volume", double(audio_.volume.load()));
+    volume_ = std::min(1.0, std::max(0.0, v)); if (sound_on_ || sine_) audio_.volume = float(volume_);
+    return r.set("volume", volume_);
   }
   if (c == "sound") {  // sound sine|off [null]
     std::string what, dev;
     in >> what >> dev;
-    if (what == "off") { audio_.stop(); live_.reset(); engine_id_.clear(); note_.clear(); view_ = "engine"; return r.set("sound", "off"); }
-    if (what != "sine") return r.set("error", "sound needs sine or off");
-    phase_ = 0;
-    audio_.stop(); live_.reset();
+    if (what != "off" && what != "sine") return r.set("error", "sound needs sine or off");
+    audio_.stop(); playing_ = nullptr; coming_ = nullptr; spent_.clear(); live_.reset(); live_code_.clear(); note_.clear(); build_no_++;
+    sound_on_ = sine_ = false; throttle_ = 0;
+    if (what == "off") { test_view_ = false; return r.set("sound", "off"); }
+    phase_ = 0; sine_ = true; audio_.volume = float(volume_);
     const bool ok = audio_.start([this](float* o, int n) {
       for (int i = 0; i < n; i++) { o[i] = float(0.5 * std::sin(phase_)); phase_ += 2 * M_PI * 220 / AudioOut::kRate; }
       phase_ = std::fmod(phase_, 2 * M_PI);
     }, dev == "null");
-    if (!ok) return r.set("error", "no sound device could be opened");
+    if (!ok) { sine_ = false; return r.set("error", "no sound device could be opened"); }
     return r.set("sound", what);
   }
-  if (c == "engine") {  // engine <id> [null] [coarseness]
+  if (c == "engine") {  // engine <id> [null] [coarseness]: loads an example and starts it, with sound, before it answers
     std::string id, a;
     bool null = false; int level = -1;
     in >> id;
     while (in >> a) { if (a == "null") null = true; else level = std::max(0, std::min(2, atoi(a.c_str()))); }
-    return start_engine(id, null, level);
+    try {
+      Model m = Model::example(id, loader());
+      audio_.stop(); sine_ = false; throttle_ = 0; build_no_++;
+      auto next = std::make_shared<Live>(m.spec(), tables(), Live::Spark::Thread, level, 1, 1);
+      load(std::move(m)); saved_ = model_.to_file(); dirty_ = false; path_.clear();
+      live_ = next; live_code_ = code_; limit_rpm_ = model_.spec().limit_rpm; live_name_ = model_.spec().name; sound_on_ = true; test_view_ = false;
+      note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
+      if (!start_sound(null)) return r.set("error", "no sound device could be opened");
+    } catch (const std::exception& e) { return r.set("error", std::string(e.what())); }
+    return r.set("engine", model_.spec().name).set("coarseness", live_->coarseness());
   }
   if (c == "throttle" || c == "hold" || c == "pull") {
-    if (!live_) return r.set("error", "no engine is running");
     double v = 0;
     if (c != "pull" && !(in >> v)) return r.set("error", c + " needs a number");
-    if (c == "throttle") { live_->pull_rpm_s = 0; live_->hold_rpm = 0; live_->throttle = std::min(1.0, std::max(0.0, v)); }
-    else if (c == "hold") { live_->pull_rpm_s = 0; live_->hold_rpm = v > 0 ? std::min(std::max(v, 500.0), spec_.limit_rpm) : 0; }
-    else { live_->throttle = 1; live_->pull_rpm_s = (spec_.limit_rpm - 1500) / 10; live_->hold_rpm = 1500; }
+    if (c == "throttle") throttle_ = std::min(1.0, std::max(0.0, v));  // also for an engine that is still being built
+    need();
+    if (!live_) { if (!building_) want_build(0); return c == "throttle" ? r.set(c, v) : r.set("error", "no engine is running"); }
+    if (!audio_.running()) start_sound(false);
+    if (c == "throttle") { live_->pull_rpm_s = 0; live_->hold_rpm = 0; live_->throttle = throttle_; }
+    else if (c == "hold") { live_->pull_rpm_s = 0; live_->hold_rpm = v > 0 ? std::min(std::max(v, 500.0), limit_rpm_) : 0; }
+    else { live_->throttle = throttle_ = 1; live_->pull_rpm_s = (limit_rpm_ - 1500) / 10; live_->hold_rpm = 1500; }
     return r.set(c, v);
   }
   if (c == "record") {  // record <seconds>, then: record stop <path without ending>. Writes a wav and a csv of block times
@@ -121,29 +366,75 @@ Json App::command(const std::string& line) {
     }
     return r.set("engines", list);
   }
-  if (c == "view") { in >> view_; return r.set("view", view_); }
+  if (c == "view") { std::string v; in >> v; test_view_ = v == "test"; return r.set("view", v); }
   return r.set("error", "unknown command: " + c);
 }
 
+// ---- what the page shows ----
+Json App::form() { return model_.form(); }
+Json App::results() {
+  const auto s = job_.now();
+  auto curve = [](const Solution* p) {
+    Json r = Json::object(), a = Json::array(), h = Json::array(), t = Json::array();
+    if (p) for (auto& e : p->curve) { a.arr.emplace_back(e.rpm); h.arr.emplace_back(std::round(10 * e.power_W / kHp) / 10); t.arr.emplace_back(std::round(10 * e.torque_Nm / kLbFt) / 10); }
+    r.set("rpm", a).set("hp", h).set("tq", t);
+    if (p && !p->curve.empty()) { const auto &x = p->best_power(), &y = p->best_torque(); r.set("peak_hp", x.power_W / kHp).set("peak_hp_rpm", x.rpm).set("peak_tq", y.torque_Nm / kLbFt).set("peak_tq_rpm", y.rpm).set("limit", p->spec.limit_rpm).set("title", p->spec.title()); }
+    return r;
+  };
+  return Json::object().set("now", curve(s.get())).set("before", curve(before_.get())).set("rev", result_rev_);
+}
+Json App::pressure() {
+  const auto s = job_.now(); const EngineSpec& e = model_.spec();
+  std::shared_ptr<const ZoneCycle> z; char b[96] = "Nothing has run yet.";
+  if (s && s->code == code_ && s->zones) { z = s->zones; snprintf(b, sizeof b, "Solved, %.0f rpm, full throttle.", z->rpm); }
+  else if (zones_ && zones_code_ == code_) { z = zones_; snprintf(b, sizeof b, "Live engine, %.0f rpm.", z->rpm); }
+  Json r = Json::object(), all = Json::array();
+  const double cycle = e.cycle_deg();
+  if (z && z->at.size() == size_t(e.cylinders * ZoneCycle::kBins)) {
+    const auto fire = e.firing_angles_deg();
+    for (int i = 0; i < e.cylinders; i++) {
+      Json c = Json::array();
+      for (int k = 0; k <= 180; k++) { double a = std::fmod(k * cycle / 180 - fire[size_t(i)], cycle); if (a < 0) a += cycle; c.arr.emplace_back(std::round(100 * double(z->get(i, a / cycle).p_bar)) / 100); }
+      all.arr.push_back(c);
+    }
+  }
+  const int unit = std::max(show_, 1) - 1;
+  return r.set("cycle", cycle).set("note", b).set("chosen", e.rotary() ? 3 * unit : unit).set("curves", all);
+}
 Json App::state() {
   std::lock_guard<std::mutex> lock(mutex_);
-  watch_load();
+  watch();
   Json a = Json::object();
   a.set("running", audio_.running()).set("device", audio_.device_name).set("backend", audio_.backend_name)
    .set("null_device", audio_.is_null).set("underruns", double(audio_.underruns.load()))
    .set("callbacks", double(audio_.callbacks.load())).set("played_s", double(audio_.frames_played.load()) / AudioOut::kRate)
    .set("busy_s", audio_.generator_busy_s.load()).set("period_frames", audio_.device_period_frames)
-   .set("buffer_frames", audio_.device_buffer_frames).set("volume", double(audio_.volume.load()));
+   .set("buffer_frames", audio_.device_buffer_frames).set("volume", volume_);
   Json r = Json::object();
   r.set("audio", a).set("frames_drawn", double(frames_drawn_));
   if (live_) {
+    const EngineSpec& s = model_.spec();
     Json e = Json::object();
-    e.set("id", engine_id_).set("name", spec_.name).set("cycle_deg", spec_.cycle_deg()).set("rpm", live_->rpm.load()).set("torque_Nm", live_->torque_Nm.load()).set("throttle", live_->plate.load())
-     .set("manifold_bar", live_->manifold_Pa.load() / 1e5).set("spark_deg", live_->spark_deg.load()).set("redline_rpm", spec_.redline_rpm).set("limit_rpm", spec_.limit_rpm)
-     .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("threads", live_->threads()).set("load", load_).set("note", note_);
+    e.set("id", live_code_ == code_ ? model_.base_id() : "").set("name", live_name_).set("cycle_deg", s.cycle_deg()).set("rpm", live_->rpm.load()).set("torque_Nm", live_->torque_Nm.load()).set("throttle", live_->plate.load())
+     .set("manifold_bar", live_->manifold_Pa.load() / 1e5).set("spark_deg", live_->spark_deg.load()).set("redline_rpm", s.redline_rpm).set("limit_rpm", limit_rpm_)
+     .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("threads", live_->threads()).set("load", load_).set("note", note_).set("fresh", live_code_ == code_);
     r.set("engine", e);
   }
-  return r;
+  const auto s = job_.now();
+  if (s.get() != seen_) { seen_ = s.get(); result_rev_++; }
+  if (dirty_rev_ != form_rev_) { dirty_rev_ = form_rev_; dirty_ = model_.to_file() != saved_; }
+  Json q = Json::object();
+  { std::lock_guard<std::mutex> l(log_mutex_); q.set("log_rev", log_rev_); }
+  q.set("form_rev", form_rev_).set("result_rev", result_rev_).set("title", model_.spec().title()).set("status", status()).set("solving", job_.busy()).set("solved", current() && s->complete)
+   .set("stale", s && !s->curve.empty() && !current()).set("dirty", dirty_).set("file", path_).set("sound", sound_on_).set("code", code_);
+  static const char* plots[] = {"TEMP", "PRES", "VEL", "STRESS", "SOLID"};
+  Json v = Json::object(), lev = Json::array(), lab = Json::array();
+  for (double x : notes_.level) lev.arr.emplace_back(x);
+  for (auto& x : notes_.label) lab.arr.push_back(Json::object().set("t", x.text).set("x", double(x.x)).set("y", double(x.y)));
+  v.set("plot", plots[int(plot_)]).set("mesh", mesh_).set("show", show_).set("units", model_.spec().pipes_in()).set("unit_word", model_.spec().rotary() ? "Rotor" : "Cylinder").set("deg", deg_).set("deg_per_s", turning_)
+   .set("name", notes_.name).set("unit", notes_.unit).set("foot", notes_.foot).set("levels", notes_.has_scale ? lev : Json::array()).set("labels", lab).set("w", frame_w_).set("h", frame_h_);
+  if (notes_.has_range) v.set("min", notes_.min).set("max", notes_.max);
+  return r.set("session", q).set("view", v);
 }
 
 // Throwaway content that costs about what a contour view will: 3,528 moving quads with edges.
@@ -164,46 +455,33 @@ void App::draw_test_mesh(double t) {
   }
 }
 
-// Every cylinder side by side: piston, gas coloured by temperature, valves. A plain picture until the real renderer.
-void App::draw_engine() {
-  frame_.color(0, 0x10161c); frame_.color(1, 0x5b6f86); frame_.color(2, 0xb9c2ca); frame_.color(3, 0xeef2f5); frame_.color(4, 0x2a3540);
-  for (int i = 0; i < 64; i++) {  // dark blue through red to yellow: 300 to 2900 K
-    const double t = i / 63.0;
-    auto ch = [](double v) { return uint32_t(std::min(255.0, std::max(0.0, 255 * v))); };
-    frame_.color(16 + i, ch(1.6 * t + 0.1) << 16 | ch(2.0 * t - 0.75) << 8 | ch(t < 0.3 ? 0.45 - 0.8 * t : 2.5 * t - 2.0));
-  }
-  frame_.clear(0);
-  std::shared_ptr<Live> live;
-  { std::lock_guard<std::mutex> l(mutex_); live = live_; }
-  if (!live) return;
-  live->view(picture_);
-  const int n = int(picture_.cyl.size()), rows = n > 6 ? 2 : 1, per = (n + rows - 1) / rows;
-  const double cw = double(frame_.w) / per, ch = double(frame_.h) / rows, bw = std::min(0.72 * cw, 0.42 * ch), sh = 0.55 * ch;
-  auto box = [&](double x0, double y0, double x1, double y1, int fill, int edge = -1) {
-    frame_.quad({float(x0), float(y0)}, {float(x1), float(y0)}, {float(x1), float(y1)}, {float(x0), float(y1)}, uint8_t(fill), edge);
-  };
-  for (int i = 0; i < n; i++) {
-    const auto& c = picture_.cyl[size_t(i)];
-    const double x = (i % per + 0.5) * cw, y = (i / per) * ch + 0.22 * ch, roof = 0.03 * ch, top = y + roof + c.drop * sh;
-    const int gas = 16 + int(63 * std::min(1.0, std::max(0.0, (double(c.T_K) - 300) / 2600)));
-    box(x - bw / 2 - 5, y - 5, x + bw / 2 + 5, y + sh + 0.2 * ch, 1);
-    box(x - bw / 2, y, x + bw / 2, y + sh + 0.2 * ch, 4);
-    box(x - bw / 2, y, x + bw / 2, top, gas);
-    box(x - bw / 2 + 1, top, x + bw / 2 - 1, top + 0.13 * ch, 2, 3);
-    for (int s = 0; s < 2; s++) {  // intake left, exhaust right
-      const double vx = x + (s ? 0.24 : -0.24) * bw, lift = 0.05 * ch * std::min(1.2f, s ? c.lift_ex : c.lift_in);
-      box(vx - 2, y - 0.12 * ch + lift, vx + 2, y + lift, 3);
-      box(vx - 0.17 * bw, y + lift, vx + 0.17 * bw, y + lift + 4, 3);
-    }
-  }
-}
-
 const Frame& App::frame(int w, int h) {
   frame_.resize(w, h);
-  std::string view;
-  { std::lock_guard<std::mutex> l(mutex_); view = view_; }
-  if (view == "test") draw_test_mesh(now_s()); else draw_engine();
-  frames_drawn_++;
+  SectionScene sc; bool test;
+  {
+    std::lock_guard<std::mutex> l(mutex_);
+    test = test_view_;
+    const double t = now(), dt = std::min(0.1, t - drawn_at_); drawn_at_ = t;
+    // At 1/20 of the speed of the live engine, or of its idle while none is running
+    const bool on = live_ && live_code_ == code_; const double idle = model_.spec().idle_rpm, rpm = on ? live_->rpm.load() : idle;
+    turning_ = still_ && throttle_ <= 0 && rpm < 1.5 * idle ? 0 : rpm * 6 / 20;
+    deg_ = std::fmod(deg_ + turning_ * dt, model_.spec().cycle_deg());
+    sc.shape = shape_; sc.plot = plot_; sc.mesh = mesh_; sc.show = show_; sc.deg = deg_;
+    if (shape_code_ == code_) {  // never a result of another engine
+      const auto s = job_.now();
+      if (s && s->code == code_) {
+        const int unit = std::max(show_, 1) - 1; auto f = s->field.find(model_.spec().rotary() ? 3 * unit : unit);
+        if (f == s->field.end()) f = s->field.begin();
+        if (f != s->field.end()) { sc.field = f->second; sc.field_of = f->first; sc.field_rpm = s->field_rpm; }
+        if (s->zones && job_.busy()) { sc.zones = s->zones; sc.zones_solved = true; }
+      }
+      if (!sc.zones && zones_code_ == code_) sc.zones = zones_;
+    }
+  }
+  SectionNotes n;
+  if (test) draw_test_mesh(now()); else draw_section(frame_, sc, n);
+  std::lock_guard<std::mutex> l(mutex_);
+  notes_ = std::move(n); frame_w_ = w; frame_h_ = h; frames_drawn_++;
   return frame_;
 }
 }  // namespace rl

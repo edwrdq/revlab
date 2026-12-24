@@ -21,6 +21,8 @@ class RotorChamber final : public WorkingChamber {
   double wall(int k, double a) const override;
   int crevice_wall() const override { return 1; }  // the seals' gaps follow the flank; the cool half of the housing is not always there
   Cooling cooling(int k) const override;
+  static double plug_angle(int k);                                         // rad along the housing: 0 the leading plug, 1 the trailing one
+  static bool hot_half(const Point& p);                                    // of the housing
   double travel(double a) const override { return 0.5 * (1 - std::cos(2 * a / 3)); }
   double speed(double rpm) const override { return g_.R_m * rpm / 60 * 2 * kPi / 3; }  // m/s, tip of the rotor about its own centre
   double rubbing_speed(double rpm) const override { return seal_m_ * rpm / 60; }

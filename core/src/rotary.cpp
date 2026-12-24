@@ -11,6 +11,8 @@ static constexpr double kRowStep = 6 * kPi / kRows, kSpan = 2 * kPi / 3;
 static constexpr double kPlugAngle[2] = {100 * kDeg, 72 * kDeg};
 // Hot part of the housing: from the trailing plug over expansion and exhaust to the lower waist. Estimate.
 static constexpr double kHotFrom = 65 * kDeg, kHotTo = 270 * kDeg;
+double RotorChamber::plug_angle(int k) { return kPlugAngle[k]; }
+bool RotorChamber::hot_half(const Point& p) { double a = std::atan2(p.y, p.x); if (a < 0) a += 2 * kPi; return a > kHotFrom && a < kHotTo; }
 
 RotorChamber::RotorChamber(const RotorGeometry& g, double split, double slot, bool lead, bool trail) : g_(g), split_(split), slot_(slot), plug_{lead, trail}, rows_(size_t(kRows) + 1) {
   if (g.recess_volume() < 0) throw std::runtime_error("this flank does not allow that compression");
@@ -40,8 +42,7 @@ RotorChamber::RotorChamber(const RotorGeometry& g, double split, double slot, bo
         if (i > j * sub) {
           const double rm = 0.5 * (rh + std::hypot(ph.x - c.x, ph.y - c.y)), fm = 0.5 * (rf + std::hypot(pf.x, pf.y)), dS = 0.5 * std::max(rm * rm - fm * fm, 0.0) * half_step;
           const double lh = std::hypot(h.x - ph.x, h.y - ph.y), lf = std::hypot(f.x - pf.x, f.y - pf.y);
-          double where = std::atan2(h.y, h.x); if (where < 0) where += 2 * kPi;
-          const int side = where > kHotFrom && where < kHotTo ? 0 : 2;
+          const int side = hot_half(h) ? 0 : 2;
           dA += dS; len += 0.5 * (lh + lf);
           W[side] += lh * g.b_m + 2 * dS; W[1] += lf * g.b_m;
         }

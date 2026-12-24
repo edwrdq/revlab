@@ -250,6 +250,8 @@ class Engine {
 };
 
 // Runs an engine at one speed until cycles repeat.
+std::shared_ptr<const WorkingChamber> make_chamber(const EngineSpec& s, const Calibration& cal = {});
+std::unique_ptr<Openings> make_openings(const EngineSpec& s, const Calibration& cal = {});
 struct SteadyOptions { double throttle = 1, spark_offset_deg = 0, tolerance = 0.002; int min_cycles = 12, max_cycles = 60; Grid grid; Ambient ambient; std::vector<double> seal_wear, ring_mm2; std::atomic<bool>* stop = nullptr; };
 double knock_wear_mm2(double knock);  // what one cycle adds to the opening past rings or an apex seal
 EngineReport solve_speed(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, double rpm, const SteadyOptions& o = {}, Engine** keep = nullptr);

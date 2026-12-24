@@ -1,6 +1,7 @@
 #include "field_gas.hpp"
 #include <chrono>
 #include <cmath>
+#include <thread>
 #include <cstring>
 #include <stdexcept>
 #include "crew.hpp"
@@ -21,7 +22,11 @@ RotorMesh::RotorMesh(const RotorGeometry& g) : g_(g), house_(size_t(kPsi) * 2161
   // recess() searches for its depth: ask once and scale the shape, as RotorChamber does
   const double mid = g.recess(kPi / 3) - g.clearance_m;
   for (int i = 0; i < kPsi; i++) { const double psi = kEnd + span * i / (kPsi - 1), x = std::clamp((psi - 20 * kDeg) / (80 * kDeg), 0.0, 1.0), t = std::sin(kPi * x); flank_[size_t(i)] = g.flank_radius(psi) - g.clearance_m - mid * t * t; }
-  for (int k = 0; k <= 2160; k++) for (int i = 0; i < kPsi; i++) house_[size_t(k) * kPsi + size_t(i)] = float(g.housing_radius(kEnd + span * i / (kPsi - 1), 0.5 * k * kDeg - 3 * kPi));
+  // The housing looks the same turned by half a turn, which the rotor makes in half the cycle.
+  std::vector<std::thread> crew;
+  for (int w = 0; w < 4; w++) crew.emplace_back([&, w] { for (int k = w; k < 1080; k += 4) for (int i = 0; i < kPsi; i++) house_[size_t(k) * kPsi + size_t(i)] = float(g.housing_radius(kEnd + span * i / (kPsi - 1), 0.5 * k * kDeg - 3 * kPi)); });
+  for (auto& t : crew) t.join();
+  for (int k = 1080; k <= 2160; k++) std::copy_n(&house_[size_t(k % 1080) * kPsi], kPsi, &house_[size_t(k) * kPsi]);
   // volume of the mesh as it stands, at top centre
   const float* h = &house_[1080u * kPsi];
   double A = 0, L = 0;
@@ -641,6 +646,7 @@ GasField solve_gas(const EngineSpec& spec, const Tables& tab, const WorkingChamb
   double flame_rate = 0, r_fresh = 1, nu = 0;
   int since_rows = 0;
   s.crew.run([&](int me) {
+    if (o.on_thread) o.on_thread();
     const bool boss = me == 0, top = me == s.crew.size() - 1;
     for (;;) {
       int ny = w.ny; auto [a, b] = s.crew.part(me, ny); const auto [ca, cb] = s.crew.part(me, cols);

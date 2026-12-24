@@ -8,10 +8,13 @@ try {
   const ref = parseFloat(execFileSync(root + 'build/revlab-tool', ['calc', '0.7']));
   const rust = parseFloat(execFileSync(appPath, ['--calc', '0.7']));
   checkMax('same number in C++ and Rust, relative error', Math.abs(rust / ref - 1), 1e-12);
+  await app.click('#menu-help'); await app.click('#help-test');
   await app.type('#calc-x', '0.7');
   await app.click('#calc');
   await sleep(300);
   checkMax('same number in the page after a real click, relative error', Math.abs(parseFloat(await app.text('#calc-out')) / ref - 1), 1e-12);
+
+  await app.click('#self-test .shut');
 
   let a = await app.run(`
     await revlab.command('view test'); await revlab.command('volume 0.01'); await revlab.command('sound sine');
@@ -34,7 +37,7 @@ try {
   for (;;) { a = await app.run(`return (await revlab.state()).audio;`); if (a.played_s >= 60 || !a.running) break; await sleep(200); }
   await app.run(`await revlab.command('sound off');`);
   const gpu = (() => { try { return readFileSync('/proc/driver/nvidia/version', 'utf8') && 'yes (NVIDIA present)'; } catch { return 'no NVIDIA driver'; } })();
-  note(`720 x 540, 3528 quads: ${fps.toFixed(1)} fps, ${(v.transfer_ms / v.frames).toFixed(2)} ms request and transfer, ${(v.draw_ms / v.frames).toFixed(2)} ms expand and draw. GPU: ${gpu}`);
+  note(`${v.w} x ${v.h}, 3528 quads: ${fps.toFixed(1)} fps, ${(v.transfer_ms / v.frames).toFixed(2)} ms request and transfer, ${(v.draw_ms / v.frames).toFixed(2)} ms expand and draw. GPU: ${gpu}`);
   note(`sound: ${a.device} (${a.backend}), ${a.callbacks} callbacks, ${a.played_s.toFixed(1)} s played, period ${a.period_frames} frames`);
   checkMin('viewport frame rate over 20 s, request to drawn', fps, 30, ' fps');
   checkMin('different window sizes reached while playing', new Set(sizes).size, 3);

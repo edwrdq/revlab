@@ -8,41 +8,88 @@
 </head>
 <body>
 <main>
-  <section class="panel">
-    <h1 id="engine-name">No engine running</h1>
-    <canvas id="view" width="720" height="540" aria-label="Moving picture of the cylinders"></canvas>
-  </section>
-  <section class="panel" id="controls">
-    <h1>Engine</h1>
-    <div class="row">
-      <label for="preset">Engine</label>
-      <select id="preset"></select>
-    </div>
-    <button id="run" class="wide" aria-pressed="false">Start engine</button>
-    <p id="rpm-line"><output id="rpm">0</output> <span>rpm</span></p>
-    <div id="tacho" aria-hidden="true"><div id="needle"></div><div id="red"></div></div>
-    <p id="torque">&nbsp;</p>
-    <button id="gas" class="wide">Throttle: hold here, or hold Space</button>
-    <div class="row">
-      <label for="throttle">Set throttle</label>
-      <input id="throttle" type="range" min="0" max="100" value="0">
-      <output id="throttle-out">0%</output>
-    </div>
-    <button id="pull" class="wide">Full pull, 1500 rpm to the limit</button>
-    <div class="row">
-      <label for="volume">Volume</label>
-      <input id="volume" type="range" min="0" max="100" value="40">
-      <output id="volume-out">40%</output>
-    </div>
-    <p id="status" role="status"></p>
-  </section>
-  <section class="panel" id="selftest">
-    <h1>Self test</h1>
-    <label>Number <input id="calc-x" value="0.7" inputmode="decimal"></label>
-    <button id="calc">Calculate</button>
-    <output id="calc-out"></output>
-    <p id="view-stats"></p>
+  <header data-tauri-drag-region>
+    <h1 data-tauri-drag-region>revlab</h1><span id="title" data-tauri-drag-region></span><span id="status" role="status" data-tauri-drag-region></span>
+    <span id="window-buttons"><button id="minimise" aria-label="Minimise window">_</button><button id="maximise" aria-label="Maximise window">□</button><button id="close" aria-label="Close window">×</button></span>
+  </header>
+  <nav aria-label="Menus">
+    <div class="menu"><button class="flat" aria-haspopup="menu" aria-expanded="false" id="menu-file">File</button>
+      <div class="out list" role="menu" aria-labelledby="menu-file" hidden>
+        <button class="flat" role="menuitem" id="file-new">New</button>
+        <button class="flat" role="menuitem" id="file-open">Open…</button>
+        <button class="flat" role="menuitem" id="file-save">Save</button>
+        <button class="flat" role="menuitem" id="file-save-as">Save as…</button>
+        <button class="flat" role="menuitem" id="file-copy">Copy share code</button>
+        <button class="flat" role="menuitem" id="file-clear">Clear session</button>
+        <button class="flat" role="menuitem" id="file-close">Close</button>
+      </div></div>
+    <div class="menu"><button class="flat" aria-haspopup="menu" aria-expanded="false" id="menu-examples">Example engines</button>
+      <div class="out list" role="menu" aria-labelledby="menu-examples" id="examples" hidden></div></div>
+    <div class="menu"><button class="flat" aria-haspopup="menu" aria-expanded="false" id="menu-help">Help</button>
+      <div class="out list" role="menu" aria-labelledby="menu-help" hidden>
+        <button class="flat" role="menuitem" id="help-commands">List commands</button>
+        <button class="flat" role="menuitem" id="help-test">Self test…</button>
+        <button class="flat" role="menuitem" id="help-about">About revlab…</button>
+      </div></div>
+    <span class="gap"></span>
+    <button id="rev" class="wide">Hold to rev</button>
+    <button id="sound" aria-pressed="false">Sound off</button>
+    <button id="solve" class="wide go">Solve</button>
+  </nav>
+  <div class="desk">
+    <section class="out" id="model" aria-label="Model">
+      <h2>Model</h2>
+      <div class="in" id="tree"></div>
+      <h2 id="form-name"></h2>
+      <div id="form"></div>
+    </section>
+    <section class="out" id="middle" aria-label="Section view">
+      <div id="modes">
+        <button data-plot="TEMP">Temperature</button><button data-plot="PRES">Pressure</button><button data-plot="VEL">Velocity</button><button data-plot="STRESS">Stress</button><button data-plot="SOLID">Solid model</button>
+        <span class="gap"></span>
+        <button id="mesh">Mesh</button>
+        <span class="step"><button id="prev" aria-label="Previous cylinder">◄</button><span id="shown"></span><button id="next" aria-label="Next cylinder">►</button></span>
+      </div>
+      <div class="in" id="screen" tabindex="0" role="img"><canvas id="view" width="720" height="540"></canvas><canvas id="over"></canvas></div>
+    </section>
+    <section class="out" id="right" aria-label="Results">
+      <h2>Power and torque</h2>
+      <div class="pad" id="power">
+        <div id="peaks"><span><b id="hp" class="hp">–</b> hp <b id="hp-change"></b></span><span><b id="tq" class="tq">–</b> lb-ft <b id="tq-change"></b></span></div>
+        <div class="in chart" id="curves" role="img"></div>
+        <span id="curves-note"></span>
+      </div>
+      <h2 id="pressure-name">Cylinder pressure, bar, by crank angle</h2>
+      <div class="pad" id="pressures">
+        <div class="in chart" id="pressure" role="img"></div>
+        <span id="pressure-note"></span>
+      </div>
+    </section>
+  </div>
+  <section class="out" id="session" aria-label="Session">
+    <h2>Session</h2>
+    <div class="in" id="log" role="log" tabindex="0" aria-label="Session log"></div>
+    <label for="command">Command &gt;<input id="command" class="cmd" autocomplete="off" spellcheck="false" placeholder="BORE,90 then SOLVE. HELP lists the rest."></label>
   </section>
 </main>
+<dialog class="out" id="ask-close" aria-labelledby="ask-title">
+  <h2 id="ask-title">Unsaved changes</h2>
+  <p>This engine has changes that aren't saved.</p>
+  <div class="row"><button id="ask-save" class="go">Save</button><button id="ask-discard">Close without saving</button><button id="ask-cancel">Cancel</button></div>
+</dialog>
+<dialog class="out" id="self-test" aria-labelledby="test-title">
+  <h2 id="test-title">Self test</h2>
+  <p>One number through every layer: C++, C, Rust, this page.</p>
+  <div class="row"><label for="calc-x">Number</label><input id="calc-x" value="0.7" inputmode="decimal"><button id="calc">Calculate</button></div>
+  <p><output id="calc-out" for="calc-x"></output>&nbsp;</p>
+  <p id="view-stats"></p>
+  <div class="row"><button class="shut">Close</button></div>
+</dialog>
+<dialog class="out" id="about" aria-labelledby="about-title">
+  <h2 id="about-title">About revlab</h2>
+  <p>revlab works out what an engine does from its parts: gas in the pipes, combustion, knock, turbo, metal. Its sound is the gas leaving the pipes.</p>
+  <p>It is checked against published power figures, not against an engine on a stand. The effect of <b>header length is unvalidated</b>: that test fails. README.md lists what is simplified.</p>
+  <div class="row"><button class="shut">Close</button></div>
+</dialog>
 </body>
 </html>

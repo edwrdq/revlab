@@ -24,6 +24,7 @@ struct MetalField {
   double heat_in_W = 0, heat_out_W = 0;                // of the heated parts together: from the gas, to coolant and oil
   double seconds = 0;
 };
+MetalField metal_shapes(const WorkingChamber& ch, const SectionMesh& mesh, int frames);  // the parts and their motion alone, nothing solved
 MetalField solve_metal(const EngineSpec& s, const WorkingChamber& ch, const GasField& gas, double rpm);
 
 namespace metal {                                      // the pieces, for tests

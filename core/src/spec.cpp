@@ -240,12 +240,18 @@ EngineSpec EngineSpec::from_json(const Json& j) {
   const std::string lay = j.get("layout", "inline");
   if (lay == "rotary") {
     EngineSpec s = make_rotary(int(j.at("rotors").num), j.get("eccentricity_mm", 15.0), j.get("radius_mm", 105.0), j.get("width_mm", 80.0));
+    const std::string set = j.get("port", "side");
+    if (set == "bridge" || set == "peripheral") {  // the sets of the bridge and peripheral presets, scaled with the size of the rotor
+      const double k = s.eccentricity_mm * s.radius_mm * s.width_mm / (15.0 * 105 * 80);
+      if (set == "bridge") { s.intake_ports = {{6.09 * k, 45, 320, 0, false}, {9.29 * k, 32, 320, 0, false, 3.5 * k, -90, 290}}; s.exhaust_port = {9.5 * k, 735, 1128, 0, true}; s.idle_rpm = 1200; }
+      else { s.intake_ports = {{16 * k, -86, 345, 0, true}}; s.exhaust_port = {13 * k, 737, 1145, 0, true}; s.idle_rpm = 1500; s.runner_throttles = true; }
+    } else if (set != "side") throw std::runtime_error("port must be side, bridge or peripheral");
     if (auto* p = j.find("intake_ports")) { s.intake_ports.clear(); for (auto& x : p->arr) s.intake_ports.push_back(rotor_port(x, true)); }
     if (auto* p = j.find("exhaust_port")) s.exhaust_port = rotor_port(*p, false);
     s.size_rotary_pipes();
     s.id = j.get("id", ""); s.name = j.get("name", s.name.c_str());
     numbers(s, j);
-    s.runner_throttles = std::string(j.get("throttles", "one")) == "runners";
+    if (j.find("throttles")) s.runner_throttles = std::string(j.get("throttles", "one")) == "runners";
     return s;
   }
   const Layout l = lay == "v" ? Layout::V : lay == "flat" ? Layout::Flat : Layout::Inline;
