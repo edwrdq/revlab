@@ -8,3 +8,7 @@
 # the pack as downloaded: the extracted copy in revlab-pack/ is what is tracked
 /revlab-pack.zip
 /BUILD_PROMPT.md
+/revlab-rotary.zip
+/ROTARY.md
+# sounds to listen to, written by the tool and the window tests
+/sounds/
