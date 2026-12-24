@@ -19,6 +19,7 @@ struct Scatter {
   double cylinder_burn = 0.02;    // the same, fixed for a cylinder
   double cylinder_valve = 0.015;  // valve flow
   double cylinder_fuel = 0.015;   // injector flow
+  double cylinder_seal = 0.10;    // leakage of an apex seal
   double header_reach = 0.3;      // part of the distance from port to collector that the bends don't even out
   double bank_pipe = 0.03;        // the second bank's pipe is longer by this much
 };
@@ -35,6 +36,23 @@ struct LiftCurve {  // smooth lift with continuous acceleration that starts and 
     const double z4 = z * z * z * z;
     return lift * (1 + z * (-5.0 / 3) + z4 * (5.0 / 3 - z));  // powers 2, 8 and 10
   }
+};
+// Valves on cams, one or two sets of lobes.
+class PistonValves final : public Openings {
+ public:
+  PistonValves(const EngineSpec& s, double discharge);
+  void set_speed(double rpm) override;
+  double intake(double th) override;
+  double exhaust(double th) override;
+  double intake_closes() const override { return in_.centre + in_.half; }
+  double exhaust_opens() const override { return ex_.centre - ex_.half; }
+  double intake_lift(double th) const override { return in_.at(th) / 0.012; }
+  double exhaust_lift(double th) const override { return ex_.at(th) / 0.012; }
+  void take_state(const Openings& o) override { const auto& v = static_cast<const PistonValves&>(o); in_ = v.in_; ex_ = v.ex_; }
+ private:
+  const EngineSpec& s_;
+  double discharge_;
+  LiftCurve in_, ex_;
 };
 // Effective flow area of one valve, m2. See DECISIONS.md for the discharge data.
 double valve_area(double lift_m, double head_d_m, double discharge);
@@ -71,12 +89,12 @@ class Engine {
 
   void step(double dt);         // one time step
   double max_dt() const { return net_.max_dt(); }
-  void run_cycle();             // 720 degrees at constant speed, steps as large as the pipes allow
+  void run_cycle();             // one engine cycle at constant speed, steps as large as the pipes allow
   EngineReport report() const;  // from each cylinder's last finished cycle
 
   // ---- readouts ----
   const EngineSpec& spec() const { return s_; }
-  double theta() const { return theta_; }                          // 0 to 4 pi, cylinder 1 fires at 2 pi
+  double theta() const { return theta_; }                          // 0 to one cycle, cylinder 1 fires at chamber().fire()
   double local_angle(int cyl) const;
   int cylinders() const { return s_.cylinders; }
   const Cylinder& cylinder(int i) const { return cyl_[size_t(i)]; }
@@ -94,8 +112,9 @@ class Engine {
   void take_state(const Engine& from);                             // goes on where the same engine on another grid was
   double plenum_pressure() const { return vol_[size_t(plenum_)].p; }
   const CylinderReport& last(int cyl) const { return last_[size_t(cyl)]; }
-  double intake_lift(int cyl) const { return lift_in_[size_t(cyl)]; }
-  double exhaust_lift(int cyl) const { return lift_ex_[size_t(cyl)]; }
+  double intake_lift(int cyl) const { return ports_->intake_lift(local_angle(cyl)); }
+  double exhaust_lift(int cyl) const { return ports_->exhaust_lift(local_angle(cyl)); }
+  const WorkingChamber& chamber() const { return *chamber_; }
   int cells() const { return net_.cells(); }
   const PipeNet& net() const { return net_; }
   const Walls& walls(int cyl) const { return walls_[size_t(cyl)]; }
@@ -106,15 +125,24 @@ class Engine {
   int last_closed() const { return last_closed_; }
   double ivc_angle(int cyl) const { return ivc_[size_t(cyl)]; }
   double evo_angle() const { return evo_; }
-  double header_length_m(int cyl) const { return net_.pipes[size_t(header_[size_t(cyl)])].spec.length_m; }
+  double header_length_m(int cyl) const { return net_.pipes[size_t(header_[size_t(s_.pipe_of(cyl))])].spec.length_m; }
+  // rotary: leakage of the seal at a chamber's trailing apex over that of a sound one
+  std::vector<double> seal_wear;
+  double leaked_kg() const { return leaked_; }                     // past side and corner seals to the case, net
+  double leaked_J() const { return leaked_H_; }
+  void leak_seals(int rotor, double dt);                           // one step of flow past the seals of a rotor
+  Openings& ports() { return *ports_; }
+  // What has crossed the walls of all chambers since the start, to close the balance
+  struct Ledger { double port_J = 0, work_J = 0, heat_J = 0; };
+  const Ledger& ledger() const { return ledger_; }
   double outlet_area(int k) const { const int p = tail_[size_t(k)]; return net_.area(p, net_.pipes[size_t(p)].n); }
-  double header_wall_K(int cyl) const { return net_.pipes[size_t(header_[size_t(cyl)])].wall_K; }
+  double header_wall_K(int cyl) const { return net_.pipes[size_t(header_[size_t(s_.pipe_of(cyl))])].wall_K; }
   void set_afr(double afr);
   double crank_rpm() const { return omega * 60 / (2 * kPi); }
 
  private:
   void build(const Grid& g);
-  void set_cams();
+  void set_ports();
   void end_of_cycle(int cyl);
   void warm_pipes();
   EngineSpec s_;
@@ -122,46 +150,51 @@ class Engine {
   Calibration cal_;
   Ambient amb_;
   std::shared_ptr<const GasModel> gas_;
-  CrankGeometry geo_;
-  std::shared_ptr<const Chamber> chamber_;
+  std::shared_ptr<const WorkingChamber> chamber_;
+  std::unique_ptr<Openings> ports_;
   PipeNet net_;
   std::vector<Volume> vol_;
   Reservoir air_in_, air_out_;
   std::vector<Reservoir> mouth_;  // the gas just outside each tailpipe, live engine only
   void stir_mouth(Reservoir& r, double radius_m);
   std::vector<Cylinder> cyl_;
-  struct Task { Inflow in; double a0 = 0, knock = 0, work = 0; bool closed = false, was = false, shut = false; };  // one cylinder's part of a step
+  struct Task { Inflow in; double a0 = 0, knock = 0, work = 0, heat = 0; bool closed = false, was = false, shut = false; };  // one cylinder's part of a step
   struct Merge { int vol, pipe; };
   struct alignas(64) Group {  // cylinders first to last - 1 with their pipes: work for one thread
     int first = 0, last = 0;
     size_t pipe0 = 0, pipe1 = 0;
     std::vector<int> vols;       // junctions that only pipes of this group reach
     std::vector<Merge> merges;   // and the pipes they point into
-    double torque = 0, exh_H = 0, exh_m = 0, col_sum = 0;  // this step's share of the sums
+    double torque = 0, exh_H = 0, exh_m = 0, col_sum = 0, leak = 0, leak_H = 0;  // this step's share of the sums
   };
   std::vector<Group> group_;
   void step_group(int g, double dt);
   void step_junctions(const std::vector<int>& vols, const std::vector<Merge>& merges, Group& sum, double dt);
   std::vector<Task> task_;
   std::vector<Reservoir> cres_;
+  // rotary: what a rotor's pipes see. While two chambers share a port the pipe sees both, by area.
+  struct PortView { Reservoir gas; int who[2] = {-1, -1}; double share[2] = {0, 0}; };
+  std::vector<PortView> pin_, pex_;
+  void open_rotor_ports(int rotor, double dt);
+  void hand_out(PortView& v, bool intake, double dt);
   std::vector<int> shared_vols_;
   std::vector<Merge> merges_;  // shared collectors and the pipe each points into
   std::vector<Walls> walls_;
   std::vector<CylinderReport> now_, last_;
-  std::vector<double> fire_, ivc_, spark_, spark_follow_, lift_in_, lift_ex_, p_exh_work_;
+  std::vector<double> fire_, ivc_, spark_, spark_follow_, open_in_, open_ex_, p_exh_work_;
   std::vector<char> is_collector_;
   std::vector<int> runner_, header_, secondary_, down_, mid_, tail_, collector_;
   int duct_ = -1, plenum_ = -1, throttle_vol_ = -1;
-  LiftCurve in_, ex_;
   double evo_ = 0, cam_rpm_ = -1;
   Scatter scatter_;
-  struct Own { double burn = 1, valve = 1, fuel = 1; uint64_t rng = 0; };  // what sets a cylinder apart
+  struct Own { double burn = 1, valve = 1, fuel = 1, seal = 1; uint64_t rng = 0; };  // what sets a cylinder apart
   std::vector<Own> own_;
   bool live_ = false;  // steps are set by the sound rate
   double theta_ = 0, torque_ = 0, afr_ = 12.8;
   double exh_H_ = 0, exh_m_ = 0, T_exh_ = 900, plen_sum_ = 0, col_sum_ = 0, t_cycle_ = 0, p_plen_ = 0, p_col_ = 0;
   std::vector<double> pipe_heat_, pipe_Tg_;
-  double knock_level_ = 0, fmep_ = 1e5;
+  Ledger ledger_;
+  double knock_level_ = 0, fmep_ = 1e5, leaked_ = 0, leaked_H_ = 0;
   int closings_ = 0, last_closed_ = 0;
   uint64_t firings_ = 0;
 };

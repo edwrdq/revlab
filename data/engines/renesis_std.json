@@ -1,0 +1,6 @@
+{ "id": "renesis_std", "name": "Mazda Renesis Standard Power, US", "layout": "rotary", "rotors": 2, "eccentricity_mm": 15, "radius_mm": 105, "width_mm": 80, "compression": 10,
+  "intake_ports": [
+    { "area_cm2": 9.29, "opens_atdc": 3, "closes_abdc": 60 },
+    { "area_cm2": 8.99, "opens_atdc": 12, "closes_abdc": 45, "from_rpm": 3500 } ],
+  "exhaust_port": { "area_cm2": 19, "opens_bbdc": 40, "closes_atdc": -3 },
+  "split_deg": 10, "runner_mm": 420, "header_mm": 450, "redline_rpm": 7500, "limit_rpm": 7800, "octane": 95, "afr": 12.8 }

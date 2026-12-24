@@ -1,15 +1,14 @@
 // One cylinder: crank geometry, pent-roof chamber, and the two-zone gas model.
 // Crank angle of a cylinder: 0 is top centre between exhaust and intake, 2 pi is firing top centre, 4 pi the cycle.
 #pragma once
+#include <algorithm>
 #include <memory>
 #include <vector>
+#include "chamber.hpp"
 #include "gas.hpp"
 #include "tables.hpp"
 
 namespace rl {
-inline constexpr double kPi = 3.14159265358979323846;
-inline constexpr double kDeg = kPi / 180;
-
 struct CrankGeometry {
   double bore_m = 0.086, stroke_m = 0.086, rod_m = 0.139, pin_offset_m = 0, compression = 11, valve_angle_rad = 50 * kDeg;
   // Gas pressed into the gaps around the piston top and rings, part of the clearance volume. 1.2e-3 bore^3 is 0.76 cm3
@@ -47,8 +46,44 @@ class Chamber {
   std::vector<float> t_;
 };
 
+// A piston in a cylinder. Walls: head, piston, liner.
+class PistonChamber final : public WorkingChamber {
+ public:
+  PistonChamber(const CrankGeometry& g, std::shared_ptr<const Chamber> shape, double recip_kg = 0) : g_(g), shape_(std::move(shape)), recip_kg_(recip_kg), length_factor_(std::pow(g.bore_m, -0.2)) {}
+  double cycle() const override { return 4 * kPi; }
+  double fire() const override { return 2 * kPi; }
+  double displacement() const override { return g_.displacement(); }
+  double crevice() const override { return g_.crevice(); }
+  double chamber(double th) const override { return g_.chamber(th); }
+  double torque(double p_gauge, double th, double omega) const override { const double x1 = g_.drop_rate(th); return p_gauge * g_.area() * x1 - recip_kg_ * omega * omega * g_.drop_accel(th) * x1; }
+  double position(double th) const override { return g_.drop(th); }
+  double position(double V, double) const override { return (V + g_.crevice() - g_.clearance()) / g_.area(); }
+  double front(Flame&, double V_e, double V, double pos, double) const override { return shape_->at(std::cbrt(std::min(1.0, V_e / V)), pos).flame; }
+  void burned_walls(const Flame&, double V_b, double V, double pos, double w[3]) const override { const auto a = shape_->at(std::cbrt(std::clamp(V_b / V, 0.0, 1.0)), pos); w[0] = a.head; w[1] = a.piston; w[2] = a.liner; }
+  double wall(int k, double pos) const override { return k == 0 ? shape_->head_area() : k == 1 ? shape_->piston_area() : shape_->liner_area(pos); }
+  // Head: 10 mm of aluminium and boiling-point coolant; piston: crown, rings and oil; liner: 6 mm of iron. Estimates.
+  Cooling cooling(int k) const override { return k == 0 ? Cooling{365, 1.6e-4, wall(0, 0)} : k == 1 ? Cooling{390, 2.0e-4, wall(1, 0)} : Cooling{365, 2.0e-4, wall(2, 0.5 * g_.stroke_m)}; }
+  double travel(double th) const override { return g_.drop(th) / g_.stroke_m; }
+  double speed(double rpm) const override { return g_.mean_piston_speed(rpm); }
+  double heat_length_factor(double) const override { return length_factor_; }
+  double eddy_length(double V) const override { return std::min(V / g_.area(), 0.5 * g_.bore_m); }
+  const CrankGeometry& geometry() const { return g_; }
+  const Chamber& shape() const { return *shape_; }
+ private:
+  CrankGeometry g_;
+  std::shared_ptr<const Chamber> shape_;
+  double recip_kg_, length_factor_;
+};
+
 // The six numbers that may be calibrated, one set for every engine. See docs/CALIBRATION.md.
+struct RotaryCalibration {  // rotary only, one set for all. Allowed ranges are in docs/CALIBRATION.md
+  double leak_mm2 = 1.0;         // each apex seal
+  double wall_heat = 1.5;
+  double slot_turbulence = 1.0;  // on the shear in the slot
+  double friction_A_Pa = 0.2e5, friction_C_Pa_s_m = 0.094e5;
+};
 struct Calibration {
+  RotaryCalibration rotary;
   double turbulence_intensity = 0.9;
   double turbulence_decay = 1.0;
   double wall_heat = 1.5;
@@ -62,7 +97,7 @@ struct Calibration {
   double fmep_Pa(double p_max_Pa, double Sp) const { return friction_A_Pa + friction_B * p_max_Pa + friction_C_Pa_s_m * Sp + friction_D_Pa_s2_m2 * Sp * Sp; }
 };
 
-struct Walls { double head_K = 450, piston_K = 500, liner_K = 400; };
+struct Walls { double K[3] = {450, 500, 400}; };  // head, piston, liner; or what a rotor has in their place
 
 struct Inflow {
   double open = -1;  // part of the step with a valve open; -1: all or nothing, as `closed` says  // what the valves move during one step; positive into the cylinder
@@ -74,7 +109,8 @@ struct Inflow {
 
 class Cylinder {
  public:
-  Cylinder(const CrankGeometry& g, std::shared_ptr<const Chamber> ch, std::shared_ptr<const Tables> t);
+  Cylinder(std::shared_ptr<const WorkingChamber> ch, std::shared_ptr<const Tables> t);
+  Cylinder(const CrankGeometry& g, std::shared_ptr<const Chamber> ch, std::shared_ptr<const Tables> t) : Cylinder(std::make_shared<PistonChamber>(g, std::move(ch)), std::move(t)) {}
   void set_gas(std::shared_ptr<const GasModel> gas);
   void fill(double theta, double T_K, double p_Pa, double phi, double residual, double mean_speed, double u_prime);
 
@@ -91,6 +127,7 @@ class Cylinder {
   // For the live engine, whose steps are fixed and short: the flame grows in the rest of the step the spark falls in, and
   // searches stop at an error of 1e-8 or so. Solve keeps the scheme it was calibrated with.
   bool live = false;
+  WorkingChamber::Flame flame;
   double burn_factor = 1;  // this burn's turbulence over the mean one's
   bool burning() const { return two_zone && m_b < M_; }  // some of the charge is still unburned
   double m_b = 0, m_e = 0, T_u = 0, T_b = 0, h_u = 0, H_b = 0, V_b = 0;
@@ -101,10 +138,16 @@ class Cylinder {
   double spark_used = 0;
   double octane = 100;            // of the fuel: scales the ignition delay by (ON/100)^3.402
 
+  // Gas past the seals. The gas at a corner: end 0 trailing, 1 leading. What leaves goes with take(), what comes in with give().
+  struct Corner { double T, m[kLumps]; bool burned; double h, R, gamma; };  // m: shares; h: J/kg
+  Corner corner(int end) const;
+  void take(double dm, const Corner& c, double H);
+  void give(const double in[kLumps], double H);
+
   // ---- per cycle records, cleared by begin_cycle ----
   struct Cycle {
     double work_J = 0, heat_J = 0, fuel_kg = 0, p_max = 0, th_pmax = 0, th_10 = 0, th_50 = 0, th_90 = 0, T_u_max = 0, T_b_max = 0;
-    double heat_head = 0, heat_piston = 0, heat_liner = 0, knock = -1, unburned = 0, u_prime_spark = 0;
+    double heat[3] = {}, knock = -1, unburned = 0, u_prime_spark = 0;
   } cyc;
   void begin_cycle() { cyc = Cycle(); }
 
@@ -116,25 +159,22 @@ class Cylinder {
   double burned_fraction() const { return two_zone ? (m_b + burned_cr_) / mass() : 0; }
   bool fuel_burnable() const;
   const GasModel& gas() const { return *gas_; }
-  const CrankGeometry& geometry() const { return g_; }
-  const Chamber& chamber() const { return *ch_; }
+  const WorkingChamber& chamber() const { return *ch_; }
   GasModel::Mix fresh_mix() const { const double M = m[0] + m[1] + m[2]; return gas_->mix(m[kFuel] / M, m[kBurned] / M); }
 
  private:
-  double crevice_flow(const Walls& w);      // moves gas so the crevices are at chamber pressure; returns heat to the wall, J
+  double crevice_flow(const Walls& w, double th);      // moves gas so the crevices are at chamber pressure; returns heat to the wall, J
   double M_ = 0;                            // kg in the chamber while burning
   double T_cr_ = 430, burned_cr_ = 0;       // K, and kg of burned gas in the crevices
   void burned_lumps(double y[kLumps]) const;
-  void ignite_now();
+  void ignite_now(double th);
   void merge();
   void step_single(double th0, double th1, double dt, bool closed, const Inflow& in, const Calibration& c, const Walls& w, double rpm);
   void step_burning(double th0, double th1, double dt, double open, const Calibration& c, const Walls& w, double rpm);
   double woschni(double Tm, double rpm, double open, const Calibration& c) const;  // open: part of the step with a valve open
-  void turbulence(double dt, double rho_ratio, double jet_J, double m_out, const Calibration& c);
-  CrankGeometry g_;
-  std::shared_ptr<const Chamber> ch_;
+  void turbulence(double dt, double rho_ratio, double jet_J, double m_out, const Calibration& c, double shear_W = 0);
+  std::shared_ptr<const WorkingChamber> ch_;
   std::shared_ptr<const Tables> tab_;
-  double bore_factor_;
   std::shared_ptr<const GasModel> gas_;
   GasModel::Mix mu_{};
   static constexpr double kRichStep = 0.05;

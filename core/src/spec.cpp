@@ -5,11 +5,18 @@
 #include "cylinder.hpp"
 
 namespace rl {
-double EngineSpec::displacement_m3() const { return kPi / 4 * bore_mm * bore_mm * stroke_mm * 1e-9 * cylinders; }
+static double rotor_swept(const EngineSpec& s) { return 3 * std::sqrt(3.0) * s.eccentricity_mm * s.radius_mm * s.width_mm * 1e-9; }  // m3, one chamber
+double EngineSpec::swept_m3() const { return rotary() ? rotor_swept(*this) * cylinders : displacement_m3(); }
+double EngineSpec::displacement_m3() const { return rotary() ? rotor_swept(*this) * rotors : kPi / 4 * bore_mm * bore_mm * stroke_mm * 1e-9 * cylinders; }
 
 static double wrap(double x, double m) { x = std::fmod(x, m); if (x < 0) x += m; return x > m - 1e-9 ? 0 : x; }
 
 std::vector<double> EngineSpec::firing_angles_deg() const {
+  if (rotary()) {  // each chamber a turn after the last, each rotor 360/N behind the one before
+    std::vector<double> at;
+    for (int i = 0; i < cylinders; i++) at.push_back(360.0 * (i % 3) + 360.0 / rotors * (i / 3));
+    return at;
+  }
   // cylinder i is at top centre when crank angle + pin angle = bank direction
   std::vector<double> at(size_t(cylinders), 0);
   auto tdc = [&](int i) { return wrap(bank_deg[size_t(bank[size_t(i)])] - pin_deg[size_t(i)], 360); };
@@ -33,13 +40,14 @@ std::vector<double> EngineSpec::firing_intervals_deg() const {
   std::vector<double> d;
   for (size_t k = 0; k < firing_order.size(); k++) {
     const double x = a[size_t(firing_order[k] - 1)], y = a[size_t(firing_order[(k + 1) % firing_order.size()] - 1)];
-    d.push_back(cylinders == 1 ? 720 : wrap(y - x, 720));
+    d.push_back(cylinders == 1 ? 720 : wrap(y - x, cycle_deg()));
   }
   return d;
 }
 std::string EngineSpec::title() const {
   static const char* l[] = {"Inline-", "V", "Flat-"};
   char b[96];
+  if (rotary()) { snprintf(b, sizeof b, "%.1f L %d-rotor, %.0f cc \u00d7 %d", displacement_m3() * 1000, rotors, rotor_swept(*this) * 1e6, rotors); return b; }
   snprintf(b, sizeof b, "%.1f L %s, %g \u00d7 %g mm", displacement_m3() * 1000, cylinders == 1 ? "single" : (l[int(layout)] + std::to_string(cylinders)).c_str(), bore_mm, stroke_mm);
   return b;
 }
@@ -143,21 +151,55 @@ EngineSpec EngineSpec::make(Layout l, int n, double bore, double stroke, double 
   return s;
 }
 
+// A rotary from its rotor. Pipe sizes are estimates that follow from the port areas, set before any run.
+EngineSpec EngineSpec::make_rotary(int n, double e, double R, double b) {
+  if (n < 1 || n > 4) throw std::runtime_error("rotors must be 1 to 4");
+  if (R < 6 * e) throw std::runtime_error("the generating radius must be at least six eccentricities, or the seals lean more than 30 degrees");
+  EngineSpec s;
+  s.layout = Layout::Rotary; s.rotors = n; s.cylinders = 3 * n; s.eccentricity_mm = e; s.radius_mm = R; s.width_mm = b; s.compression = 10;
+  s.bank.assign(size_t(3 * n), 0); s.pin_deg.assign(size_t(3 * n), 0); s.bank_deg = {0};
+  const double scale = e * R * b / (15.0 * 105 * 80);
+  s.intake_ports = {{10.1 * scale, 3, 335, 0, false}, {7.8 * scale, 12, 306, 0, false}};
+  s.exhaust_port = {19 * scale, 760, 1077, 0, false};
+  s.size_rotary_pipes();
+  s.exhausts = 1;
+  s.redline_rpm = 9000; s.limit_rpm = 9300; s.idle_rpm = 850;
+  const auto at = s.firing_angles_deg();
+  for (int i = 0; i < 3 * n; i++) s.firing_order.push_back(i + 1);
+  std::stable_sort(s.firing_order.begin(), s.firing_order.end(), [&](int p, int q) { return at[size_t(p - 1)] < at[size_t(q - 1)]; });
+  s.recip_kg = 0;
+  s.name = s.title();
+  return s;
+}
+void EngineSpec::size_rotary_pipes() {
+  double in = 0;
+  for (auto& p : intake_ports) in += p.area_cm2;
+  auto round_mm = [](double cm2) { return 2 * std::sqrt(cm2 / kPi) * 10; };
+  const double Vtot = displacement_m3() * 1e3;
+  // One pipe stands for all runners of a rotor, as wide as its ports together. It is narrower at the port, where the wall
+  // bends the flow into the side plate.
+  runner_mm = 420; runner_d1_mm = round_mm(0.95 * in); runner_d0_mm = round_mm(1.1 * in);
+  plenum_L = std::max(2.0 * Vtot, 1.0);
+  throttle_mm = 58 * std::sqrt(std::max(Vtot, 0.4)); duct_mm = 450; duct_d_mm = 1.15 * throttle_mm;  // a chamber breathes every turn: 1.3 times the plate of a piston engine of this name
+  header_mm = 450; header_d0_mm = round_mm(exhaust_port.area_cm2 > 0 ? 0.9 * exhaust_port.area_cm2 : 12); header_d1_mm = header_d0_mm;
+  collector_L = 0.25 * Vtot + 0.05;
+  pipe_mm = 1500; pipe_d_mm = 52 * std::sqrt(std::max(Vtot, 0.4)); muffler_L = 9 * std::max(Vtot, 0.5); muffler_pipe_mm = 250; tail_mm = 500; tail_d_mm = pipe_d_mm;
+  muffler_pipe_d_mm = kMufflerPassage * pipe_d_mm;
+  inertia_kg_m2 = 0.06 + 0.045 * Vtot;
+}
+
+static RotorPort rotor_port(const Json& j, bool intake) {
+  RotorPort p;
+  p.area_cm2 = j.at("area_cm2").num; p.from_rpm = j.get("from_rpm", 0.0); p.peripheral = std::string(j.get("kind", "side")) == "peripheral";
+  if (intake) { p.open_deg = j.at("opens_atdc").num; p.close_deg = 270 + j.at("closes_abdc").num; }
+  else { p.open_deg = 810 - j.at("opens_bbdc").num; p.close_deg = 1080 + j.at("closes_atdc").num; }
+  return p;
+}
 static Lobe lobe(const Json& j) { return {j.at("duration_deg").num, j.at("lift_mm").num, j.at("centre_deg").num}; }
 
-EngineSpec EngineSpec::from_json(const Json& j) {
-  const std::string lay = j.get("layout", "inline");
-  const Layout l = lay == "v" ? Layout::V : lay == "flat" ? Layout::Flat : Layout::Inline;
-  if (lay != "v" && lay != "flat" && lay != "inline") throw std::runtime_error("layout must be inline, v or flat");
-  EngineSpec s = make(l, int(j.at("cylinders").num), j.at("bore_mm").num, j.at("stroke_mm").num, j.get("cam_percent", 58.0), j.get("header_mm", 620.0));
-  if (std::string(j.get("crank", "")) == "flat-plane") {
-    if (l != Layout::V || s.cylinders != 8) throw std::runtime_error("a flat-plane crank is a choice for the V8 only");
-    s.firing_order = {1, 5, 3, 7, 4, 8, 2, 6}; s.pin_deg = {315, 135, 135, 315, 315, 135, 135, 315};
-  }
-  s.id = j.get("id", "");
-  s.name = j.get("name", s.name.c_str());
+static void numbers(EngineSpec& s, const Json& j) {
   struct { const char* k; double* v; } f[] = {
-    {"rod_mm", &s.rod_mm}, {"pin_offset_mm", &s.pin_offset_mm}, {"compression", &s.compression}, {"valve_angle_deg", &s.valve_angle_deg},
+    {"header_mm", &s.header_mm}, {"split_deg", &s.split_deg}, {"rod_mm", &s.rod_mm}, {"pin_offset_mm", &s.pin_offset_mm}, {"compression", &s.compression}, {"valve_angle_deg", &s.valve_angle_deg},
     {"intake_valve_mm", &s.intake_valve_mm}, {"exhaust_valve_mm", &s.exhaust_valve_mm}, {"crossover_rpm", &s.crossover_rpm},
     {"runner_mm", &s.runner_mm}, {"runner_d0_mm", &s.runner_d0_mm}, {"runner_d1_mm", &s.runner_d1_mm}, {"plenum_L", &s.plenum_L}, {"throttle_mm", &s.throttle_mm},
     {"duct_mm", &s.duct_mm}, {"duct_d_mm", &s.duct_d_mm}, {"duct_loss", &s.duct_loss}, {"header_d0_mm", &s.header_d0_mm}, {"header_d1_mm", &s.header_d1_mm},
@@ -166,6 +208,29 @@ EngineSpec EngineSpec::from_json(const Json& j) {
     {"octane", &s.octane}, {"afr", &s.afr}, {"idle_rpm", &s.idle_rpm}, {"redline_rpm", &s.redline_rpm}, {"limit_rpm", &s.limit_rpm}, {"inertia_kg_m2", &s.inertia_kg_m2}, {"recip_kg", &s.recip_kg}};
   for (auto& x : f) *x.v = j.get(x.k, *x.v);
   if (!j.find("muffler_pipe_d_mm")) s.muffler_pipe_d_mm = kMufflerPassage * s.pipe_d_mm;
+}
+
+EngineSpec EngineSpec::from_json(const Json& j) {
+  const std::string lay = j.get("layout", "inline");
+  if (lay == "rotary") {
+    EngineSpec s = make_rotary(int(j.at("rotors").num), j.get("eccentricity_mm", 15.0), j.get("radius_mm", 105.0), j.get("width_mm", 80.0));
+    if (auto* p = j.find("intake_ports")) { s.intake_ports.clear(); for (auto& x : p->arr) s.intake_ports.push_back(rotor_port(x, true)); }
+    if (auto* p = j.find("exhaust_port")) s.exhaust_port = rotor_port(*p, false);
+    s.size_rotary_pipes();
+    s.id = j.get("id", ""); s.name = j.get("name", s.name.c_str());
+    numbers(s, j);
+    return s;
+  }
+  const Layout l = lay == "v" ? Layout::V : lay == "flat" ? Layout::Flat : Layout::Inline;
+  if (lay != "v" && lay != "flat" && lay != "inline") throw std::runtime_error("layout must be inline, v, flat or rotary");
+  EngineSpec s = make(l, int(j.at("cylinders").num), j.at("bore_mm").num, j.at("stroke_mm").num, j.get("cam_percent", 58.0), j.get("header_mm", 620.0));
+  if (std::string(j.get("crank", "")) == "flat-plane") {
+    if (l != Layout::V || s.cylinders != 8) throw std::runtime_error("a flat-plane crank is a choice for the V8 only");
+    s.firing_order = {1, 5, 3, 7, 4, 8, 2, 6}; s.pin_deg = {315, 135, 135, 315, 315, 135, 135, 315};
+  }
+  s.id = j.get("id", "");
+  s.name = j.get("name", s.name.c_str());
+  numbers(s, j);
   s.intake_valves = int(j.get("intake_valves", double(s.intake_valves))); s.exhaust_valves = int(j.get("exhaust_valves", double(s.exhaust_valves)));
   s.exhausts = int(j.get("exhausts", double(s.exhausts)));
   if (auto* c = j.find("crank_pins_deg")) s.pin_deg = c->numbers();

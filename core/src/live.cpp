@@ -103,7 +103,7 @@ double Live::spark_guess(double rpm, double p) const {
 void Live::solve_spark(const Job& j) {
   const auto a = std::chrono::steady_clock::now();
   const SparkResult r = best_spark(j.c, j.th0, j.evo, j.rpm, Calibration(), j.w, 1.5 * kDeg);
-  const double best = (2 * kPi - r.best) / kDeg, off = std::clamp(best - spark_guess(j.rpm, j.p), -25.0, 25.0), was = spark_offset_.load();
+  const double best = (j.c.chamber().fire() - r.best) / kDeg, off = std::clamp(best - spark_guess(j.rpm, j.p), -25.0, 25.0), was = spark_offset_.load();
   spark_offset_.store(was + 0.5 * (off - was));
   spark_busy_s.store(spark_busy_s.load() + std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
 }
@@ -198,7 +198,7 @@ void Live::step_sample(double flow_out[2], double& flow_in) {
       e.omega = std::max(e.omega + net / spec_.inertia_kg_m2 * h, 250 * 2 * kPi / 60);
     }
   }
-  if (turned_ >= 4 * kPi) { torque_mean_ = work_ / turned_; torque_Nm.store(torque_mean_, std::memory_order_relaxed); turned_ = work_ = 0; }
+  if (turned_ >= e_->chamber().cycle()) { torque_mean_ = work_ / turned_; torque_Nm.store(torque_mean_, std::memory_order_relaxed); turned_ = work_ = 0; }
 }
 
 void Live::generate(float* out, int n) {
@@ -254,12 +254,11 @@ void Live::generate(float* out, int n) {
   draw();
 }
 void Live::draw() {
-  const double S = spec_.stroke_mm * 1e-3;
   for (int i = 0; i < spec_.cylinders; i++) {
     const Cylinder& c = e_->cylinder(i);
     auto& v = shot_[shot_w_][size_t(i)];
-    v.drop = float(c.geometry().drop(e_->local_angle(i)) / S); v.p_bar = float(c.p / 1e5); v.T_K = float(c.two_zone ? c.T_b : c.T);
-    v.burned = float(c.burned_fraction()); v.lift_in = float(e_->intake_lift(i) / 0.012); v.lift_ex = float(e_->exhaust_lift(i) / 0.012); v.bank = spec_.bank[size_t(i)]; v.fire = c.two_zone;
+    v.drop = float(c.chamber().travel(e_->local_angle(i))); v.p_bar = float(c.p / 1e5); v.T_K = float(c.two_zone ? c.T_b : c.T);
+    v.burned = float(c.burned_fraction()); v.lift_in = float(e_->intake_lift(i)); v.lift_ex = float(e_->exhaust_lift(i)); v.bank = spec_.bank[size_t(i)]; v.fire = c.two_zone;
   }
   shot_w_ = shot_ready_.exchange(shot_w_ | kFresh) & 3;
 }

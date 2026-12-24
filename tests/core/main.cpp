@@ -36,7 +36,7 @@ const std::string& Csv::str(size_t r, const std::string& c) const {
   throw std::runtime_error("no column " + c);
 }
 Csv read_csv(const std::string& rel) {
-  std::istringstream in(rl::read_file(root_path("revlab-pack/reference/" + rel)));
+  std::istringstream in(rl::read_file(root_path((rel.rfind("rotary_", 0) == 0 ? "revlab-rotary/reference/" : "revlab-pack/reference/") + rel)));
   Csv t; std::string l; bool first = true;
   while (std::getline(in, l)) {
     while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
@@ -50,9 +50,9 @@ Csv read_csv(const std::string& rel) {
   return t;
 }
 
-// usage: revlab-tests <stage> [--long] [--only text]
+// usage: revlab-tests <stage, 0 to 13 or R0 to R4> [--long] [--only text]
 int main(int argc, char** argv) {
-  int stage = argc > 1 ? atoi(argv[1]) : -1;
+  int stage = argc > 1 ? (argv[1][0] == 'R' ? R(atoi(argv[1] + 1)) : atoi(argv[1])) : -1;
   bool run_long = false; const char* only = nullptr;
   for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "--long")) run_long = true; if (!strcmp(argv[i], "--only") && i + 1 < argc) only = argv[++i]; }
   int ran = 0;

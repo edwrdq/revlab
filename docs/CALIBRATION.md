@@ -131,3 +131,37 @@ The K20A2 exhaust table would fix the header test and give the K20A2 clear peaks
 
 So the law stays. Taking the odd table out of five because it gives the wanted answer would be shaping the result. **This is still the best lead there is:** a trustworthy exhaust flow curve of a stock K20A2 head, from 1 to 10 mm lift, would decide it. More sources: https://www.dsmtuners.com/threads/4g63-cylinder-head-flow-bench-results.170275/ and a B-series table found by search, both read as search results.
 
+
+## Rotary engines
+
+### Estimates, written before the first run of any rotary (R3)
+
+Both Renesis versions use the same ones. Only ports, port areas, exhaust opening and redline differ, as the brief says.
+
+| What | Value | Why |
+|---|---|---|
+| Intake runner | 420 mm, one pipe per rotor as wide as its ports together | Room between a side port and the plenum of a front mid-engined car. The real engine has separate runners per port and a valve that changes their tuning near 7,500 rpm; that valve is not modelled |
+| Header | 450 mm, 0.9 of the port area | Ports leave through the plates between the rotors; a short cast manifold |
+| Exhaust port area | 19 cm² per rotor | Mazda says about twice the old peripheral port. That one spans 33 degrees of shaft by its timing, 11 of the housing, about 20 mm, by about 50 mm wide with round corners: 9.5 cm² |
+| Port flow coefficient | 0.72 | Heywood gives 0.6 to 0.8 for ports |
+| Plugs | leading 100, trailing 72 degrees along the housing, waist at 90 | About 16 mm past and 28 mm before the waist |
+| Trailing split | 10 degrees | Default of the brief |
+| Recess | a smooth trough over the middle 80 of 120 degrees, as wide as the rotor | Its volume is fixed by the compression. The true shape is narrower and deeper |
+| Side and corner seals | 0.3 of an apex seal per chamber, to the case | Smaller path, as the brief says |
+| Skin friction in the slot | 0.008 | Rough channel, Moody chart |
+| Hot side of the housing | from 65 to 270 degrees along it | Trailing plug to the lower waist: combustion, expansion, exhaust |
+| Intake stages, High Power | second port 3,500, third 6,500 rpm | The text of [3]. The figure in the same paper shows 3,750 and 6,000. The steps at 5,500 and 7,500 belong to an air inlet and the tuning valve |
+| Second port, Standard Power | 3,500 rpm | As High Power. [3] gives none for it |
+| Mixture, fuel | 12.8:1, 95 RON | As the piston engines |
+
+### Constants that may be fitted, and their ranges
+
+One set for all rotaries, fitted to the High Power engine only. The six piston constants stay frozen.
+
+| Constant | Allowed | Reason |
+|---|---|---|
+| Leakage per apex seal | 0.5 to 2 mm² | The brief. NASA used 1.7 and calls it probably high |
+| Wall heat multiplier | 1.0 to 2.0 | The pistons have 1.5 |
+| Slot turbulence multiplier | 0.5 to 2 | On an estimated friction factor |
+| Friction A | 0.1 to 0.5 bar | The pistons have 0.20 |
+| Friction C | 0.04 to 0.12 bar s/m | The pistons have 0.094. A rotary has no valve train or skirts, but oil and side seals |

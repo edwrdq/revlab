@@ -2,6 +2,7 @@
 # Runs the test suite.
 #   ./check.sh          every stage, quick tests
 #   ./check.sh 3        stage 3 only
+#   ./check.sh R2       a rotary stage, R0 to R4; they run between 7 and 8
 #   ./check.sh --long   also the long tests
 # One line per test, one line per stage. Exits non-zero on any failure.
 # If CMake is not on PATH, set CMAKE to its full path.
@@ -13,11 +14,12 @@ long=(); stages=()
 for a in "$@"; do
   case $a in
     --long) long=(--long) ;;
-    [0-9]|1[0-3]) stages+=("$a") ;;
+    [0-9]|1[0-3]|R[0-4]) stages+=("$a") ;;
     *) echo "usage: ./check.sh [stage] [--long]"; exit 2 ;;
   esac
 done
-[ ${#stages[@]} -eq 0 ] && mapfile -t stages < <(seq 0 $LAST_STAGE)
+[ ${#stages[@]} -eq 0 ] && mapfile -t stages < <(seq 0 7; printf 'R%s\n' 0 1 2 3 4; seq 8 $LAST_STAGE)
+ALL=$((LAST_STAGE + 6))
 
 if [ -z "${CMAKE:-}" ]; then
   if command -v cmake >/dev/null; then CMAKE=cmake
@@ -49,8 +51,8 @@ for s in "${stages[@]}"; do
   echo "stage $s"
   bad=0
   if [ -f "tests/core/stage$s.cpp" ]; then
-    # Tests that time the solver need normal priority; they say so by living in tests/core/stage7.cpp.
-    pre=(nice -n 19); [ "$s" = 7 ] && pre=()
+    # Tests that time the solver need normal priority; they say so by living in stage 7 or R4.
+    pre=(nice -n 19); [[ "$s" = 7 || "$s" = R4 ]] && pre=()
     "${pre[@]}" ./build/revlab-tests "$s" "${long[@]}" | tee "$log"
     [ "${PIPESTATUS[0]}" = 0 ] || bad=1
     while IFS= read -r l; do failures+=("stage $s: ${l#  FAIL  }"); done < <(grep '^  FAIL' "$log")
@@ -65,7 +67,7 @@ for s in "${stages[@]}"; do
 done
 echo
 if [ ${#failures[@]} -eq 0 ]; then
-  if [ ${#stages[@]} -gt $LAST_STAGE ]; then echo "ALL STAGES PASS"; else echo "REQUESTED STAGES PASS"; fi
+  if [ ${#stages[@]} -ge ${ALL:-99} ]; then echo "ALL STAGES PASS"; else echo "REQUESTED STAGES PASS"; fi
   exit 0
 fi
 echo "FAILURES:"

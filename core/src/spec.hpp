@@ -5,10 +5,14 @@
 #include "json.hpp"
 
 namespace rl {
-enum class Layout { Inline, V, Flat };
+enum class Layout { Inline, V, Flat, Rotary };
 
 struct Lobe { double duration_deg = 240, lift_mm = 9, centre_deg = 110; };  // crank degrees from first to last movement; centre after (intake) or before (exhaust) top centre
 struct CamSet { Lobe intake, exhaust; };
+
+// A port of a rotary engine. Angles are those of the chamber: 0 top centre between exhaust and intake, 270 end of intake,
+// 540 firing top centre, 810 end of expansion, 1080 the cycle.
+struct RotorPort { double area_cm2 = 10, open_deg = 0, close_deg = 330, from_rpm = 0; bool peripheral = false; };
 
 struct EngineSpec {
   std::string id, name;
@@ -38,17 +42,30 @@ struct EngineSpec {
   double muffler_L = 0, muffler_pipe_mm = 0, muffler_pipe_d_mm = 0, tail_mm = 0, tail_d_mm = 0;  // muffler_pipe: all passages between its chambers as one
   int exhausts = 1;               // 2: each bank has its own system
   // running
+  // rotary: `cylinders` counts working chambers, three to a rotor. bore, stroke, valves and cams mean nothing then
+  int rotors = 0;
+  double eccentricity_mm = 15, radius_mm = 105, width_mm = 80, split_deg = 10;
+  bool leading_plug = true, trailing_plug = true;
+  std::vector<RotorPort> intake_ports;  // one after another as speed rises
+  RotorPort exhaust_port;
   double octane = 95, afr = 12.8, idle_rpm = 850, redline_rpm = 8000, limit_rpm = 8400;
   double inertia_kg_m2 = 0, recip_kg = 0;
 
-  double displacement_m3() const;
-  double cycle_deg() const { return 720; }  // turns of the output shaft until the engine repeats itself
+  bool rotary() const { return rotors > 0; }
+  double displacement_m3() const;       // as sold: a rotary counts one chamber per rotor
+  double swept_m3() const;              // what all chambers sweep in one cycle
+  double cycle_deg() const { return rotary() ? 1080 : 720; }  // the output shaft turns this far before everything repeats
+  int pipes_in() const { return rotary() ? rotors : cylinders; }        // intake runners, and header pipes
+  int pipe_of(int i) const { return rotary() ? i / 3 : i; }             // that a cylinder or chamber breathes through
+  double port_pitch_mm() const { return rotary() ? width_mm + 40 : 1.15 * bore_mm; }  // along the engine. Estimates; 40 mm of side plate
   std::vector<double> firing_angles_deg() const;  // crank angle at which each cylinder fires, cylinder 1 at 0. Throws if the crank can't do the order.
   std::vector<double> firing_intervals_deg() const;
   std::string title() const;
 
   // Everything from a handful of numbers.
   static EngineSpec make(Layout l, int cylinders, double bore_mm, double stroke_mm, double cam_percent, double header_mm);
+  void size_rotary_pipes();             // from the port areas
+  static EngineSpec make_rotary(int rotors, double eccentricity_mm, double radius_mm, double width_mm);
   static EngineSpec from_json(const Json& j);
   static EngineSpec load(const std::string& path);
 };

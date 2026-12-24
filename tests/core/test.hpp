@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+constexpr int R(int k) { return 100 + k; }  // the rotary stages, R0 to R4
 struct TestReg { TestReg(int stage, bool is_long, const char* name, void (*fn)()); };
 #define RL_CAT2(a, b) a##b
 #define RL_CAT(a, b) RL_CAT2(a, b)
@@ -28,4 +29,4 @@ struct Csv {
   double num(size_t r, const std::string& c) const;
   const std::string& str(size_t r, const std::string& c) const;
 };
-Csv read_csv(const std::string& rel);  // comes from revlab-pack/reference
+Csv read_csv(const std::string& rel);  // comes from revlab-pack/reference, or revlab-rotary/reference for rotary_*
