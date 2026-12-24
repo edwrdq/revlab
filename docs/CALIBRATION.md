@@ -215,3 +215,20 @@ Every run for power or torque, in order.
 3. The R3 test again after stage R4's changes to the live engine: the same numbers. From here on `check.sh` runs this test each time. A run is logged here only if a number changes.
 
 That power agrees to the last digit is luck: High Power, with the same constants, is 7% low.
+
+## Turbo (stage 9)
+
+No constant was fitted. Every size is an estimate made before the first run: see "Turbo sizes" in DECISIONS.md.
+
+**Mazda 13B-REW**, `data/engines/rew13b.json`. From ROTARY.md: 9.0:1, port timings and intake port areas. Estimates, with reasons:
+
+| | Value | Why |
+|---|---|---|
+| Boost | 0.75 bar | 10 to 12 psi by an owner's notes (ref. 8) |
+| Exhaust port | 9.5 cm² | Mazda says the Renesis port is about twice the old one, and that one is taken as 19 |
+| Header | 200 mm | short turbo manifold |
+| Air to fuel | 11.5 | rich, as boosted rotaries run |
+| Speed limit | 8000 rpm | where the red zone of the car begins |
+| Turbos | one single | the car has two in sequence; not modelled |
+
+First run, blind: **265.9 hp at 6,500 rpm** against 255 published, **222.7 lb-ft at 5,000** against 217. Its own peaks are 271.0 hp at 7,000 and 230.1 lb-ft at 5,500. That is 4% and 3% high, closer than the engines without a turbo, and says little about the model: boost sets most of it, and boost is a guess. Report only, as ROTARY.md asks.

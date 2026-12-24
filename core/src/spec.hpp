@@ -17,6 +17,13 @@ struct RotorPort { double area_cm2 = 10, open_deg = 0, close_deg = 330, from_rpm
   double bridge_cm2 = 0, bridge_open_deg = 0, bridge_close_deg = 0;
 };
 
+// A tuning table over speed and load (manifold pressure in bar), straight lines between its points. Empty: no change anywhere.
+struct TuneMap {
+  std::vector<double> rpm, load, v;  // v: a row per load
+  bool empty() const { return v.empty(); }
+  double at(double rpm, double load_bar, double none) const;
+};
+
 struct EngineSpec {
   std::string id, name;
   Layout layout = Layout::Inline;
@@ -53,6 +60,11 @@ struct EngineSpec {
   RotorPort exhaust_port;
   double octane = 95, afr = 12.8, idle_rpm = 850, redline_rpm = 8000, limit_rpm = 8400;
   double inertia_kg_m2 = 0, recip_kg = 0;
+  // tuning
+  double ignition_deg = 0;        // more advance than the solver's own best, everywhere
+  TuneMap ignition_map, fuel_map; // degrees more advance; air to fuel in place of afr
+  // turbo, one for each exhaust collector. 0: none fitted
+  double boost_bar = 0, turbo_inertia = 1, compressor_mm = 0, turbine_cm2 = 0, intercooler = 0.7;  // sizes 0: chosen to fit
 
   bool rotary() const { return rotors > 0; }
   double displacement_m3() const;       // as sold: a rotary counts one chamber per rotor

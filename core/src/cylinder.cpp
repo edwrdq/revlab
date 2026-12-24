@@ -199,7 +199,10 @@ double Cylinder::woschni(double Tm, double rpm, double open, const Calibration& 
     const double p_mot = ref_p_ * std::exp(1.32 * std::log(ref_V_ / V));  // V: the chamber now
     w += (1 - std::max(open, 0.0)) * 3.24e-3 * ch_->displacement() * ref_T_ / (ref_p_ * ref_V_) * std::max(0.0, p - p_mot);
   }
-  return c.wall_heat * 3.26 * ch_->heat_length_factor(V) * std::exp(0.8 * std::log(p * 1e-3 * w) - 0.55 * std::log(Tm));
+  // Knock beats the boundary layer off the walls. Heat flux up to about three times the normal one has been measured (Heywood, ch.
+  // 9.6.1). Here it grows to that as the part of the charge that goes off at once grows from 5 to 25%. Estimate.
+  const double beaten = knock_heats && open < 1 && cyc.knock > kTraceKnock ? 1 + 2 * std::min((cyc.knock - kTraceKnock) / 0.2, 1.0) : 1;
+  return beaten * c.wall_heat * 3.26 * ch_->heat_length_factor(V) * std::exp(0.8 * std::log(p * 1e-3 * w) - 0.55 * std::log(Tm));
 }
 
 // Mean flow energy K feeds turbulence energy k, which dissipates (Poulos and Heywood, SAE 830334).
@@ -423,7 +426,7 @@ void Cylinder::merge() {
 Cylinder::Corner Cylinder::corner(int end) const {
   Corner c{};
   const double Mf = m[0] + m[1] + m[2];
-  if (two_zone && m_b > 0 && (flame.left[end ? 2 : 0] <= 1e-3 * M_ || m_b >= M_)) { c.burned = true; c.T = T_b; burned_lumps(c.m); c.h = H_b / m_b; }
+  if (end >= 0 && two_zone && m_b > 0 && (flame.left[end ? 2 : 0] <= 1e-3 * M_ || m_b >= M_)) { c.burned = true; c.T = T_b; burned_lumps(c.m); c.h = H_b / m_b; }
   else { c.burned = false; c.T = two_zone ? T_u : T; for (int l = 0; l < kLumps; l++) c.m[l] = m[l] / Mf; c.h = two_zone ? h_u : gas_->mix(c.m[kFuel], c.m[kBurned]).enthalpy(T); }
   const auto x = gas_->mix(c.m[kFuel], c.m[kBurned]);
   c.R = x.R; c.gamma = 1 + x.R / x.cv(c.T);
@@ -448,14 +451,18 @@ void Cylinder::give(const double in[kLumps], double H) {
 SparkResult best_spark(const Cylinder& at_ivc, double th0, double th_evo, double rpm, const Calibration& c, const Walls& w, double step) {
   struct Run { double work, knock; };
   const Inflow none;
-  auto run = [&](double spark) {
+  auto run_by = [&](double spark, double by) {
     Cylinder z = at_ivc;
-    z.begin_cycle();
-    const int n = std::max(1, int(std::ceil((th_evo - th0) / step)));
+    z.begin_cycle(); z.knock_heats = false;
+    const int n = std::max(1, int(std::ceil((th_evo - th0) / by)));
     const double d = (th_evo - th0) / n, dt = d / (rpm / 60 * 2 * kPi);
     for (int i = 0; i < n; i++) z.step(th0 + i * d, th0 + (i + 1) * d, dt, true, none, spark, c, w, rpm);
     return Run{z.cyc.work_J - Calibration::friction_B * z.cyc.p_max * z.chamber().displacement(), z.cyc.knock};
   };
+  auto run = [&](double spark) { return run_by(spark, step); };
+  // Knock needs finer steps than work: in steps of a degree the flame is a little slow, and at 1,500 rpm the limit then came out
+  // two degrees too early, which is the difference between trace and heavy knock.
+  auto fine = [&](double spark) { return run_by(spark, 0.25 * kDeg); };
   const double tdc = at_ivc.chamber().fire();
   double a = std::max(tdc - 65 * kDeg, th0 + step), b = tdc + 15 * kDeg;
   constexpr double g = 0.6180339887498949;
@@ -467,14 +474,13 @@ SparkResult best_spark(const Cylinder& at_ivc, double th0, double th_evo, double
   }
   SparkResult s;
   s.mbt = s.best = r1.work > r2.work ? x1 : x2;
-  const Run top = r1.work > r2.work ? r1 : r2;
-  s.work_J = top.work;
-  if (top.knock > kTraceKnock) {  // retard until the last of the charge burns before it can go off
+  s.work_J = r1.work > r2.work ? r1.work : r2.work;
+  if (fine(s.mbt).knock > kTraceKnock) {  // retard until the last of the charge burns before it can go off
     s.knock_limited = true;
     double lo = s.mbt, hi = tdc + 25 * kDeg;  // knocks at lo
-    Run rh = run(hi);
+    Run rh = fine(hi);
     if (rh.knock > kTraceKnock) { s.best = hi; s.work_J = rh.work; return s; }
-    while (hi - lo > 0.4 * kDeg) { const double q = 0.5 * (lo + hi); const Run r = run(q); if (r.knock > kTraceKnock) lo = q; else { hi = q; rh = r; } }
+    while (hi - lo > 0.4 * kDeg) { const double q = 0.5 * (lo + hi); const Run r = fine(q); if (r.knock > kTraceKnock) lo = q; else { hi = q; rh = r; } }
     s.best = hi; s.work_J = rh.work;
   }
   return s;

@@ -2,11 +2,13 @@
 // with different grids and time steps.
 #pragma once
 #include <array>
+#include <atomic>
 #include <memory>
 #include <vector>
 #include "cylinder.hpp"
 #include "pipes.hpp"
 #include "spec.hpp"
+#include "turbo.hpp"
 
 namespace rl {
 class Team;
@@ -69,8 +71,11 @@ struct EngineReport {  // average over the cylinders, one engine cycle
   double u_prime = 0, K_speed = 0, u_ivc = 0, T_ivc = 0, p_ivc = 0;
   bool knock_limited = false;
   int cycles = 0;
+  // turbo, mean of all; zero without one. z: place on the compressor map, -1 no flow, 0 surge line, 1 choke
+  double p_charge_Pa = 0, T_charge_K = 0, T_compressor_K = 0, turbo_rpm = 0, z = 0, z_min = 0, z_max = 0, surge = 0, wastegate = 0, compressor_W = 0, turbine_W = 0, rim_m_s = 0, turbo_flow = 0;
   double settle = 1;  // relative change of indicated pressure over the last cycle
-  std::vector<double> imep_cyl;
+  std::vector<double> imep_cyl, knock_cyl;
+  double heat_W = 0, fuel_W = 0;  // lost to the walls of the cylinders, and the energy of the fuel
 };
 
 class Engine {
@@ -134,6 +139,15 @@ class Engine {
   double header_length_m(int cyl) const { return net_.pipes[size_t(header_[size_t(s_.pipe_of(cyl))])].spec.length_m; }
   // rotary: leakage of the seal at a chamber's trailing apex over that of a sound one
   std::vector<double> seal_wear;
+  std::vector<double> ring_mm2;                                    // pistons: opening that knock has worn past the rings
+  bool wears = false;                                              // whether knock damages this engine as it runs
+  const std::vector<Turbo>& turbos() const { return turbo_; }
+  std::vector<Turbo>& turbos_mut() { return turbo_; }
+  double charge_pressure() const { return vol_[size_t(throttle_vol_)].p; }
+  double charge_temperature() const { return vol_[size_t(throttle_vol_)].T; }
+  double afr() const { return afr_; }
+  // advance the tuning adds to the best there is
+  double extra_spark_deg() const { return spark_offset_deg + s_.ignition_deg + (s_.ignition_map.empty() ? 0 : s_.ignition_map.at(crank_rpm(), p_plen_ * 1e-5, 0)); }
   double leaked_kg() const { double m = leaked_; for (auto& q : group_) m += q.leak; return m; }                     // past side and corner seals to the case, net
   double leaked_J() const { double h = leaked_H_; for (auto& q : group_) h += q.leak_H; return h; }
   void leak_seals(int rotor, double dt);                           // one step of flow past the seals of a rotor
@@ -179,6 +193,14 @@ class Engine {
   };
   std::vector<Group> group_;
   void step_group(int g, double dt);
+  void step_turbos(double dt);
+  void end_turbo_cycle();
+  void leak_rings(int cyl, double dt);
+  std::vector<Turbo> turbo_;
+  std::vector<int> turbine_out_;
+  int comp_in_ = -1;
+  double boost_err_ = 0;
+  std::vector<std::pair<double, std::shared_ptr<const GasModel>>> mixtures_;  // for every air to fuel ratio of the map, made ahead: the sound thread takes no memory
   double plate_share() const;  // open part of the throttle
   void step_junctions(const std::vector<int>& vols, const std::vector<Merge>& merges, Group& sum, double dt);
   std::vector<Task> task_;
@@ -213,7 +235,8 @@ class Engine {
 };
 
 // Runs an engine at one speed until cycles repeat.
-struct SteadyOptions { double throttle = 1, spark_offset_deg = 0, tolerance = 0.002; int min_cycles = 12, max_cycles = 60; Grid grid; Ambient ambient; };
+struct SteadyOptions { double throttle = 1, spark_offset_deg = 0, tolerance = 0.002; int min_cycles = 12, max_cycles = 60; Grid grid; Ambient ambient; std::vector<double> seal_wear, ring_mm2; std::atomic<bool>* stop = nullptr; };
+double knock_wear_mm2(double knock);  // what one cycle adds to the opening past rings or an apex seal
 EngineReport solve_speed(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, double rpm, const SteadyOptions& o = {}, Engine** keep = nullptr);
 std::vector<EngineReport> sweep(const EngineSpec& s, std::shared_ptr<const Tables> t, const Calibration& c, const std::vector<double>& rpms, int threads, const SteadyOptions& o = {});
 }  // namespace rl

@@ -9,6 +9,21 @@ static double rotor_swept(const EngineSpec& s) { return 3 * std::sqrt(3.0) * s.e
 double EngineSpec::swept_m3() const { return rotary() ? rotor_swept(*this) * cylinders : displacement_m3(); }
 double EngineSpec::displacement_m3() const { return rotary() ? rotor_swept(*this) * rotors : kPi / 4 * bore_mm * bore_mm * stroke_mm * 1e-9 * cylinders; }
 
+double TuneMap::at(double r, double l, double none) const {
+  if (v.empty()) return none;
+  auto find = [](const std::vector<double>& a, double x, size_t& i, double& f) {
+    i = 0; f = 0;
+    if (a.size() < 2 || x <= a.front()) return;
+    while (i + 2 < a.size() && x > a[i + 1]) i++;
+    f = std::min((x - a[i]) / (a[i + 1] - a[i]), 1.0);
+  };
+  size_t i, j; double f, g;
+  find(rpm, r, i, f); find(load, l, j, g);
+  const size_t n = rpm.size();
+  auto get = [&](size_t a, size_t b) { return v[std::min(b, load.size() - 1) * n + std::min(a, n - 1)]; };
+  return (1 - g) * ((1 - f) * get(i, j) + f * get(i + 1, j)) + g * ((1 - f) * get(i, j + 1) + f * get(i + 1, j + 1));
+}
+
 static double wrap(double x, double m) { x = std::fmod(x, m); if (x < 0) x += m; return x > m - 1e-9 ? 0 : x; }
 
 std::vector<double> EngineSpec::firing_angles_deg() const {
@@ -206,8 +221,18 @@ static void numbers(EngineSpec& s, const Json& j) {
     {"duct_mm", &s.duct_mm}, {"duct_d_mm", &s.duct_d_mm}, {"duct_loss", &s.duct_loss}, {"header_d0_mm", &s.header_d0_mm}, {"header_d1_mm", &s.header_d1_mm},
     {"collector_L", &s.collector_L}, {"secondary_mm", &s.secondary_mm}, {"secondary_d_mm", &s.secondary_d_mm}, {"pipe_mm", &s.pipe_mm}, {"pipe_d_mm", &s.pipe_d_mm}, {"pipe_loss", &s.pipe_loss},
     {"muffler_L", &s.muffler_L}, {"muffler_pipe_mm", &s.muffler_pipe_mm}, {"muffler_pipe_d_mm", &s.muffler_pipe_d_mm}, {"tail_mm", &s.tail_mm}, {"tail_d_mm", &s.tail_d_mm},
-    {"octane", &s.octane}, {"afr", &s.afr}, {"idle_rpm", &s.idle_rpm}, {"redline_rpm", &s.redline_rpm}, {"limit_rpm", &s.limit_rpm}, {"inertia_kg_m2", &s.inertia_kg_m2}, {"recip_kg", &s.recip_kg}};
+    {"octane", &s.octane}, {"afr", &s.afr}, {"idle_rpm", &s.idle_rpm}, {"redline_rpm", &s.redline_rpm}, {"limit_rpm", &s.limit_rpm}, {"inertia_kg_m2", &s.inertia_kg_m2}, {"recip_kg", &s.recip_kg},
+    {"ignition_deg", &s.ignition_deg}, {"boost_bar", &s.boost_bar}, {"turbo_inertia", &s.turbo_inertia}, {"compressor_mm", &s.compressor_mm}, {"turbine_cm2", &s.turbine_cm2}, {"intercooler", &s.intercooler}};
   for (auto& x : f) *x.v = j.get(x.k, *x.v);
+  auto map = [&](const char* k, TuneMap& m) {
+    const Json* q = j.find(k);
+    if (!q) return;
+    m.rpm = q->at("rpm").numbers(); m.load = q->at("load_bar").numbers(); m.v.clear();
+    for (auto& row : q->at("rows").arr) for (double x : row.numbers()) m.v.push_back(x);
+    if (m.rpm.empty() || m.load.empty() || m.v.size() != m.rpm.size() * m.load.size()) throw std::runtime_error(std::string(k) + " needs a row for each load and a value for each speed");
+    for (auto* a : {&m.rpm, &m.load}) for (size_t i = 1; i < a->size(); i++) if ((*a)[i] <= (*a)[i - 1]) throw std::runtime_error(std::string(k) + ": speeds and loads must rise");
+  };
+  map("ignition_map", s.ignition_map); map("fuel_map", s.fuel_map);
   if (!j.find("muffler_pipe_d_mm")) s.muffler_pipe_d_mm = kMufflerPassage * s.pipe_d_mm;
 }
 

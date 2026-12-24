@@ -52,6 +52,8 @@ class Live {
   void view(LiveView& v);
   const Engine& engine() const { return *e_; }  // only while generate() isn't running
   void wear_seal(int chamber, double times) { e_->seal_wear[size_t(chamber)] = times; }  // rotary, trailing apex seal of a chamber; the same
+  // What knock has done to it, kept when the engine is rebuilt after a change of its parts. Sizes that don't fit are left out.
+  void set_wear(const std::vector<double>& ring_mm2, const std::vector<double>& seal) { if (ring_mm2.size() == e_->ring_mm2.size()) e_->ring_mm2 = ring_mm2; if (seal.size() == e_->seal_wear.size()) e_->seal_wear = seal; }
   double torque_mean() const { return torque_mean_; }  // N m over the last whole engine cycle
 
   static Grid grid_for(int coarseness);

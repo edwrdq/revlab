@@ -73,6 +73,7 @@ std::unique_ptr<Engine> Live::make_engine(int level) const {
   e->omega = 1.3 * spec_.idle_rpm * 2 * kPi / 60;  // the starter has just let go
   e->spark_mode = Engine::SparkMode::Map;
   e->spark_deg = 15;
+  e->wears = seed_ != 0;  // not in runs that only measure
   return e;
 }
 void Live::build(int level) {
@@ -98,7 +99,7 @@ bool Live::coarsen() {
 // A map by speed and manifold pressure, corrected all the time by the same search Solve uses: now and then a cylinder that
 // has just closed its valves is copied and its best spark is found. The map only carries the answer between searches.
 double Live::spark_guess(double rpm, double p) const {
-  const double load = std::clamp(p / 1e5, 0.2, 1.2);
+  const double load = std::clamp(p / 1e5, 0.2, 2.5);
   return 12 + 12 * std::min(rpm / 6000, 1.3) + 18 * (1 - load);
 }
 void Live::solve_spark(const Job& j) {
@@ -171,7 +172,7 @@ void Live::control(double dt) {
   p_map_ += (p_map_ <= 0 ? 1.0 : dt / 0.05) * (e.manifold_pressure() - p_map_);
   const double g = std::clamp(spark_guess(r, p_map_) + spark_offset_.load(std::memory_order_relaxed) + spark_trim, -10.0, 55.0);
   e.spark_deg = g;
-  spark_deg.store(g, std::memory_order_relaxed);
+  spark_deg.store(g + e.extra_spark_deg(), std::memory_order_relaxed);
 }
 
 void Live::step_sample(double flow_out[2], double& flow_in) {

@@ -128,6 +128,7 @@ class Cylinder {
   // For the live engine, whose steps are fixed and short: the flame grows in the rest of the step the spark falls in, and
   // searches stop at an error of 1e-8 or so. Solve keeps the scheme it was calibrated with.
   bool live = false;
+  bool knock_heats = false;  // off in the spark search, which only asks whether it knocks
   WorkingChamber::Flame flame;
   double burn_factor = 1;  // this burn's turbulence over the mean one's
   bool burning() const { return two_zone && m_b < M_; }  // some of the charge is still unburned
@@ -139,7 +140,7 @@ class Cylinder {
   double spark_used = 0;
   double octane = 100;            // of the fuel: scales the ignition delay by (ON/100)^3.402
 
-  // Gas past the seals. The gas at a corner: end 0 trailing, 1 leading. What leaves goes with take(), what comes in with give().
+  // Gas past the seals. The gas at a corner: end 0 trailing, 1 leading, -1 fresh gas as long as there is any. What leaves goes with take(), what comes in with give().
   struct Corner { double T, m[kLumps]; bool burned; double h, R, gamma; };  // m: shares; h: J/kg
   Corner corner(int end) const;
   void take(double dm, const Corner& c, double H);
