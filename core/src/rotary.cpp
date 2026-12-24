@@ -11,8 +11,6 @@ static constexpr double kRowStep = 6 * kPi / kRows, kSpan = 2 * kPi / 3;
 static constexpr double kPlugAngle[2] = {100 * kDeg, 72 * kDeg};
 // Hot part of the housing: from the trailing plug over expansion and exhaust to the lower waist. Estimate.
 static constexpr double kHotFrom = 65 * kDeg, kHotTo = 270 * kDeg;
-// Skin friction of a rough channel at Reynolds numbers of 1e4 to 1e5 (Moody chart, Darcy factor 0.032). Estimate.
-static constexpr double kSkin = 0.008;
 
 RotorChamber::RotorChamber(const RotorGeometry& g, double split, double slot, bool lead, bool trail) : g_(g), split_(split), slot_(slot), plug_{lead, trail}, rows_(size_t(kRows) + 1) {
   if (g.recess_volume() < 0) throw std::runtime_error("this flank does not allow that compression");
@@ -56,8 +54,8 @@ RotorChamber::RotorChamber(const RotorGeometry& g, double split, double slot, bo
     }
     for (int j = 0; j <= kS; j++) row.share[j] = float(cum[size_t(k)][size_t(j)] / A);
   }
-  // Gas dragged along the slot: tau U on both sides, tau = skin / 2 rho U^2, U against each surface. The speed against the
-  // rotor follows from the slices changing their share of the gas; the rotor adds its own along the slot.
+  // Mean flow along the slot, as energy per kg over the square of the shaft speed, halfway between what the rotor and what the
+  // housing see of it. The speed against the rotor follows from the slices changing their share of the gas; the rotor adds its own.
   for (int k = 0; k <= kRows; k++) {
     Row& row = rows_[size_t(k)];
     const int k0 = (k + kRows - 1) % kRows, k1 = (k + 1) % kRows;
@@ -68,9 +66,9 @@ RotorChamber::RotorChamber(const RotorGeometry& g, double split, double slot, bo
       const double h = row.height[j], len = mid_len[size_t(k)][size_t(j)], v = 0.5 * (q(j) + q(j + 1)) / std::max(h, 1e-4), psi = kSpan * (j + 0.5) / kS, r = g.flank_radius(psi);
       // rotor surface along the slot, taken at right angles to the radius: a third of the shaft speed, and the centre's own
       const double tx = -std::sin(dir + psi), ty = std::cos(dir + psi), surface = r / 3 + g.e_m * (-std::sin(kPi / 2 + th) * tx + std::cos(kPi / 2 + th) * ty);
-      S += 0.5 * kSkin * len * (g.b_m + h) * (std::pow(std::fabs(v), 3) + std::pow(std::fabs(v + surface), 3));
+      S += h * len / A * 0.25 * (v * v + (v + surface) * (v + surface));
     }
-    row.shear = float(S);
+    row.flow = float(S);
   }
 }
 RotorChamber::At RotorChamber::at(double a) const {
@@ -87,7 +85,7 @@ WorkingChamber::Cooling RotorChamber::cooling(int k) const {
   for (int i = 0; i < kRows; i += 10) A += rows_[size_t(i)].wall[k][kS] / (kRows / 10);
   return k == 1 ? Cooling{380, 3.0e-4, A} : Cooling{365, 1.8e-4, A};
 }
-double RotorChamber::shear_power(double a, double omega, double rho) const { const At r = at(a); return slot_ * rho * omega * omega * omega * mix(r.a->shear, r.b->shear, r.w); }
+double RotorChamber::driven_flow(double a, double omega) const { const At r = at(a); return slot_ * omega * omega * mix(r.a->flow, r.b->flow, r.w); }
 double RotorChamber::height(double s, double a) const { return area_of(at(a), s, 1); }
 double RotorChamber::area_of(const At& r, double s, double b) {
   const double x = std::clamp(s - 0.5, 0.0, kS - 1.0); const int j = std::min(int(x), kS - 2);
@@ -201,7 +199,7 @@ RotorPorts::RotorPorts(const RotorGeometry& g, const EngineSpec& s) {
   set_speed(0);
 }
 void RotorPorts::set_speed(double rpm) {
-  in_.assign(1081, 0.0); closes_ = 0;
+  in_.assign(1081, 0.0); closes_ = 0; rpm_ = rpm;
   for (size_t k = 0; k < stage_.size(); k++) if (rpm >= from_rpm_[k]) { for (size_t i = 0; i < in_.size(); i++) in_[i] += stage_[k][i]; closes_ = std::max(closes_, close_deg_[k] * kDeg); }
   full_in_ = std::max(1e-9, *std::max_element(in_.begin(), in_.end()));
 }

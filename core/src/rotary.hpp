@@ -19,13 +19,14 @@ class RotorChamber final : public WorkingChamber {
   double position(double a) const override { return a; }
   double position(double, double a) const override { return a; }
   double wall(int k, double a) const override;
+  int crevice_wall() const override { return 1; }  // the seals' gaps follow the flank; the cool half of the housing is not always there
   Cooling cooling(int k) const override;
   double travel(double a) const override { return 0.5 * (1 - std::cos(2 * a / 3)); }
   double speed(double rpm) const override { return g_.R_m * rpm / 60 * 2 * kPi / 3; }  // m/s, tip of the rotor about its own centre
   double rubbing_speed(double rpm) const override { return seal_m_ * rpm / 60; }
   double heat_length_factor(double V) const override { return std::pow(depth(V), -0.2); }
   double eddy_length(double V) const override { return std::min(depth(V), 0.5 * g_.b_m); }
-  double shear_power(double a, double omega, double rho) const override;
+  double driven_flow(double a, double omega) const override;
   void ignite(Flame& f, double a, double V, double v_u, double unburned_kg, double kernel_kg) const override;
   double front(Flame& f, double V_e, double V, double a, double v_u) const override;
   void advance(Flame& f, double gained_kg, double unreached_kg, double V, double a, double v_u) const override;
@@ -40,7 +41,7 @@ class RotorChamber final : public WorkingChamber {
   const RotorGeometry& geometry() const { return g_; }
   double front_place(const Flame& f, int k, double V, double a, double v_u) const;  // slice of front k
  private:
-  struct Row { float share[kSlices + 1], height[kSlices], wall[3][kSlices + 1], shear; };
+  struct Row { float share[kSlices + 1], height[kSlices], wall[3][kSlices + 1], flow; };
   struct At { const Row *a, *b; double w; };
   At at(double a) const;
   double find(const At& r, double share) const;
@@ -61,6 +62,7 @@ class RotorPorts final : public Openings {
   void set_speed(double rpm) override;
   double intake(double a) override { return read(in_, a); }
   double exhaust(double a) override { return read(ex_, a); }
+  double intake(int port, double a) override { return rpm_ >= from_rpm_[size_t(port)] ? read(stage_[size_t(port)], a) : 0; }
   double intake_closes() const override { return closes_; }
   double exhaust_opens() const override { return opens_; }
   double intake_lift(double a) const override { return read(in_, a) / full_in_; }
@@ -73,6 +75,6 @@ class RotorPorts final : public Openings {
   std::vector<std::vector<double>> stage_;  // effective m2
   std::vector<double> from_rpm_, close_deg_;
   std::vector<double> in_, ex_;
-  double closes_ = 0, opens_ = 0, full_in_ = 1, full_ex_ = 1;
+  double rpm_ = 0, closes_ = 0, opens_ = 0, full_in_ = 1, full_ex_ = 1;
 };
 }  // namespace rl

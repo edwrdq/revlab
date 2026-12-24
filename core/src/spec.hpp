@@ -1,5 +1,6 @@
 // What an engine is made of. Files give what is known; the rest follows from bore, stroke and layout.
 #pragma once
+#include <cmath>
 #include <string>
 #include <vector>
 #include "json.hpp"
@@ -56,6 +57,8 @@ struct EngineSpec {
   double swept_m3() const;              // what all chambers sweep in one cycle
   double cycle_deg() const { return rotary() ? 1080 : 720; }  // the output shaft turns this far before everything repeats
   int pipes_in() const { return rotary() ? rotors : cylinders; }        // intake runners, and header pipes
+  int ports_per_rotor() const { return rotary() ? int(intake_ports.size()) : 1; }  // each with a runner of its own
+  double runner_share(int k) const { double all = 0; for (auto& p : intake_ports) all += p.area_cm2; return rotary() && all > 0 ? std::sqrt(intake_ports[size_t(k)].area_cm2 / all) : 1; }  // of the diameter one pipe for all would have
   int pipe_of(int i) const { return rotary() ? i / 3 : i; }             // that a cylinder or chamber breathes through
   double port_pitch_mm() const { return rotary() ? width_mm + 40 : 1.15 * bore_mm; }  // along the engine. Estimates; 40 mm of side plate
   std::vector<double> firing_angles_deg() const;  // crank angle at which each cylinder fires, cylinder 1 at 0. Throws if the crank can't do the order.

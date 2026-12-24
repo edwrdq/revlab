@@ -41,6 +41,7 @@ class WorkingChamber {
   virtual void advance(Flame& f, double gained_kg, double unreached_kg, double V, double th, double v_u) const { (void)f; (void)gained_kg; (void)unreached_kg; (void)V; (void)th; (void)v_u; }
   virtual void burned_walls(const Flame& f, double V_b, double V, double pos, double wall[3]) const = 0;  // m2 behind the flame
   virtual double wall(int k, double pos) const = 0;        // m2, all of it
+  virtual int crevice_wall() const { return 2; }           // the wall along which the narrow gaps open: a piston's bore
   struct Cooling { double K, m2K_W, m2; };                 // coolant, resistance of the metal, mean area
   virtual Cooling cooling(int k) const = 0;
   virtual double travel(double th) const = 0;              // 0 smallest to 1 largest volume, for the picture
@@ -49,7 +50,7 @@ class WorkingChamber {
   virtual double rubbing_speed(double rpm) const { return speed(rpm); }  // m/s, for friction
   virtual double heat_length_factor(double V) const = 0;  // (length in the heat transfer law)^-0.2
   virtual double eddy_length(double V) const = 0;   // m, largest eddies
-  virtual double shear_power(double th, double omega, double rho) const { (void)th; (void)omega; (void)rho; return 0; }  // W of turbulence made by gas dragged along narrow walls
+  virtual double driven_flow(double th, double omega) const { (void)th; (void)omega; return 0; }  // J/kg of mean flow that the moving walls keep up by themselves
 };
 
 // When and how far the ports of a chamber are open. Areas are effective, in m2.
@@ -59,6 +60,7 @@ class Openings {
   virtual void set_speed(double rpm) = 0;           // cams, or port stages, that change with speed
   virtual double intake(double th) = 0;
   virtual double exhaust(double th) = 0;
+  virtual double intake(int port, double th) { (void)port; return intake(th); }  // of one port, where each has its own runner
   virtual double intake_closes() const = 0;         // rad
   virtual double exhaust_opens() const = 0;         // rad
   virtual double intake_lift(double th) const = 0;  // 0 to about 1, for the picture

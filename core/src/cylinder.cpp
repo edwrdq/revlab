@@ -144,11 +144,12 @@ double Cylinder::crevice_flow(const Walls& w, double th) {
       const double keep = 1 - dm / Mf;
       U -= H; k *= keep; K *= keep;
     } else {
-      // the gap opens along the bore wall: it takes burned gas where the flame has reached the liner
+      // the gap opens along one wall: it takes burned gas where the flame has reached that
       const double pos = ch_->position(V, th);
       double behind[3] = {0, 0, 0};
       if (m_b > 0) ch_->burned_walls(flame, V_b, V, pos, behind);
-      const double wet = behind[2] / ch_->wall(2, pos);
+      const int side = ch_->crevice_wall();
+      const double wet = behind[side] / ch_->wall(side, pos);
       const double m_u = M_ - m_b, fb = m_u < 2 * dm ? 1.0 : std::clamp(wet, 0.0, 1.0), db = std::min(fb * dm, 0.5 * m_b), du = dm - db;
       const double hb = m_b > 0 ? H_b / m_b : 0;
       if (du > m_u) return 0;
@@ -202,16 +203,17 @@ double Cylinder::woschni(double Tm, double rpm, double open, const Calibration& 
 }
 
 // Mean flow energy K feeds turbulence energy k, which dissipates (Poulos and Heywood, SAE 830334).
-void Cylinder::turbulence(double dt, double rho_ratio, double jet_J, double m_out, const Calibration& c, double shear_W) {
+void Cylinder::turbulence(double dt, double rho_ratio, double jet_J, double m_out, const Calibration& c, double driven_J_kg) {
   const double M = chamber_mass();
   K += jet_J;
-  if (shear_W > 0) k += shear_W * dt;
   k = std::max(k, 1e-4 * K);
   if (M <= 0 || k <= 0) return;
   const double L = ch_->eddy_length(V), u = std::sqrt(2 * k / (3 * M));
   const double prod = std::min(0.3307 * K / L * std::sqrt(k / M) * dt, 0.5 * K);
   const double diss = k * (1 - std::exp(-c.turbulence_decay * (2.0 / 3) * u / L * dt));  // = M u'^3 / L dt for small dt
-  k = (k + prod - diss) * std::cbrt(rho_ratio * rho_ratio);
+  // Flow that the walls drive makes turbulence by the same law. Its energy comes from the shaft and is far too small for the gas's heat balance.
+  const double slot = driven_J_kg > 0 ? 0.3307 * driven_J_kg * M / L * std::sqrt(k / M) * dt : 0;
+  k = (k + prod - diss + slot) * std::cbrt(rho_ratio * rho_ratio);
   K -= prod;
   const double keep = std::max(0.0, 1 - m_out / M);
   k *= keep; K *= keep;
@@ -254,7 +256,7 @@ void Cylinder::step_single(double, double th1, double dt, bool closed, const Inf
   const double W = 0.5 * (p + p1) * dV;
   U = E - W;
   T1 = mx.T_from_energy(U / M, T1); p1 = M * mx.R * T1 / V1;
-  turbulence(dt, closed ? V / V1 : 1.0, in.jet_J, in.m_out, c, ch_->shear_power(th1, rpm / 60 * 2 * kPi, M / V1));
+  turbulence(dt, closed ? V / V1 : 1.0, in.jet_J, in.m_out, c, ch_->driven_flow(th1, rpm / 60 * 2 * kPi));
   p = p1; T = T1; V = V1;
   if (closed && T > 500) {
     if (ign_phi_ < 0 || knock_integral == 0) {
@@ -368,7 +370,7 @@ void Cylinder::step_burning(double th_a, double th1, double dt, double open, con
     knock_integral += dt * std::exp(-ign_.ln_delay(0.5 * (T_u + Tu1), 0.5 * (p + p1))) / std::pow(octane / 100, 3.402);
     if (knock_integral >= 1) { knock_unburned = mu1 / M_all; knock_theta = th1; cyc.knock = knock_unburned; }
   }
-  turbulence(dt, mu1 > 0 && m_u > 0 ? (p1 / Tu1) / (p / T_u) : 1.0, 0, 0, c, ch_->shear_power(th1, rpm / 60 * 2 * kPi, M / V1));
+  turbulence(dt, mu1 > 0 && m_u > 0 ? (p1 / Tu1) / (p / T_u) : 1.0, 0, 0, c, ch_->driven_flow(th1, rpm / 60 * 2 * kPi));
   // ---- NO in the burned zone ----
   if (Tb1 > 1500 && !live) {  // the live engine shows no NO
     // Oxygen held in NO is missing from the radical pool: same as a slightly richer burned gas.

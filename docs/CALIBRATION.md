@@ -140,7 +140,7 @@ Both Renesis versions use the same ones. Only ports, port areas, exhaust opening
 
 | What | Value | Why |
 |---|---|---|
-| Intake runner | 420 mm, one pipe per rotor as wide as its ports together | Room between a side port and the plenum of a front mid-engined car. The real engine has separate runners per port and a valve that changes their tuning near 7,500 rpm; that valve is not modelled |
+| Intake runner | 420 mm, one per port, 1.1 times the port's area at the plenum and 0.95 at the port | Room between a side port and the plenum of a front mid-engined car. The real engine has a valve that changes their tuning near 7,500 rpm; that valve is not modelled |
 | Header | 450 mm, 0.9 of the port area | Ports leave through the plates between the rotors; a short cast manifold |
 | Exhaust port area | 19 cm² per rotor | Mazda says about twice the old peripheral port. That one spans 33 degrees of shaft by its timing, 11 of the housing, about 20 mm, by about 50 mm wide with round corners: 9.5 cm² |
 | Port flow coefficient | 0.72 | Heywood gives 0.6 to 0.8 for ports |
@@ -148,7 +148,6 @@ Both Renesis versions use the same ones. Only ports, port areas, exhaust opening
 | Trailing split | 10 degrees | Default of the brief |
 | Recess | a smooth trough over the middle 80 of 120 degrees, as wide as the rotor | Its volume is fixed by the compression. The true shape is narrower and deeper |
 | Side and corner seals | 0.3 of an apex seal per chamber, to the case | Smaller path, as the brief says |
-| Skin friction in the slot | 0.008 | Rough channel, Moody chart |
 | Hot side of the housing | from 65 to 270 degrees along it | Trailing plug to the lower waist: combustion, expansion, exhaust |
 | Intake stages, High Power | second port 3,500, third 6,500 rpm | The text of [3]. The figure in the same paper shows 3,750 and 6,000. The steps at 5,500 and 7,500 belong to an air inlet and the tuning valve |
 | Second port, Standard Power | 3,500 rpm | As High Power. [3] gives none for it |
@@ -162,6 +161,40 @@ One set for all rotaries, fitted to the High Power engine only. The six piston c
 |---|---|---|
 | Leakage per apex seal | 0.5 to 2 mm² | The brief. NASA used 1.7 and calls it probably high |
 | Wall heat multiplier | 1.0 to 2.0 | The pistons have 1.5 |
-| Slot turbulence multiplier | 0.5 to 2 | On an estimated friction factor |
+| Slot turbulence multiplier | 0.5 to 2 | On the turbulence made by the flow along the slot |
 | Friction A | 0.1 to 0.5 bar | The pistons have 0.20 |
 | Friction C | 0.04 to 0.12 bar s/m | The pistons have 0.094. A rotary has no valve train or skirts, but oil and side seals |
+
+### High Power runs, and what changed after seeing them
+
+The estimates and ranges above were committed first (ad8a879). These two model changes came later, after High Power results and before any Standard Power run. No range and no pipe length was changed.
+
+| Step | 5500 rpm | 8500 rpm |
+|---|---|---|
+| First run, starting constants | 96 N m | 103 hp |
+| Turbulence of the slot by the pistons' law | 114 N m | 141 hp |
+| A runner for every intake port | 129 N m | 133 hp |
+| Best corner of the ranges, before both changes | 159 N m | 195 hp |
+| Best corner, after both | 190 N m | 217 hp |
+
+- **Turbulence.** At first the slot made turbulence by wall friction with a skin factor of 0.008. The burn took 109 degrees (10 to 90%) and u' was 0.67 rotor surface speeds, against 2.2 mean piston speeds in the K20A2. In this model u' is a scale of entrainment, set by the law of Poulos and Heywood. So the flow along the slot now goes through that same law and its fixed factor. The burn takes 61 degrees.
+- **Runners.** One pipe as wide as all three ports was a shortcut noted above. It is too wide while a port is shut. Now each port has its own.
+- **A fault:** near 180 degrees after top centre a chamber touches only the hot half of the housing. The crevices divided by the area of the other half, which was zero. They now follow the flank.
+
+**Fit**, 34 runs on High Power, scored on the larger miss of peak power and peak torque:
+
+| Constant | Frozen value | Allowed |
+|---|---|---|
+| Leakage per apex seal | 0.5 mm² | 0.5 to 2 |
+| Wall heat | 1.0 | 1.0 to 2.0 |
+| Slot turbulence | 2.0 | 0.5 to 2 |
+| Friction A | 0.1 bar | 0.1 to 0.5 |
+| Friction C | 0.04 bar s/m | 0.04 to 0.12 |
+
+220 hp at 9000 rpm and 192 N m at 6000 rpm: power 7% low, torque 11% low. **All five constants sit on the edge of their range**, which says that the model loses something it should not. The likely place is wall heat: even at 1.0 the rotor takes 8% of the fuel's energy, and NASA's model, fitted to measured pressures of a leaner engine, has 4.5% (ref. 6 of ROTARY.md).
+
+**Not used:** a longer runner. With 700 mm the torque at 5500 rpm would be 221.5 N m, on target, but no source gives that length. The heat range was not widened either.
+
+## Standard Power runs
+
+Every run for power or torque, in order.

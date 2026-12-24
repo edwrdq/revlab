@@ -118,7 +118,8 @@ void Engine::build(const Grid& g) {
   // when two banks share one exhaust each brings its own pipe, sized for its share
   const double share = banks > s_.exhausts ? 1 / std::sqrt(2.0) : 1;
   const int G = n > 1 ? 2 : 1, half = n - n / 2;
-  runner_.resize(size_t(n)); header_.resize(size_t(n)); secondary_.resize(size_t(groups)); down_.resize(size_t(banks)); mid_.resize(size_t(s_.exhausts)); tail_.resize(size_t(s_.exhausts));
+  const int ports = s_.ports_per_rotor();
+  runner_.resize(size_t(n * ports)); header_.resize(size_t(n)); secondary_.resize(size_t(groups)); down_.resize(size_t(banks)); mid_.resize(size_t(s_.exhausts)); tail_.resize(size_t(s_.exhausts));
   // Ports sit a cylinder pitch apart (1.15 bores, estimate) and the collector is at the rear end of the bank. Bends make up
   // most of the difference in distance, not all of it.
   auto reach = [&](int i) {
@@ -127,14 +128,15 @@ void Engine::build(const Grid& g) {
     for (int j = 0; j < n; j++) if (s_.bank[size_t(j)] == s_.bank[size_t(i)]) { in_bank++; before += j < i; }
     return scatter_.header_reach * s_.port_pitch_mm() * (0.5 * (in_bank - 1) - before);
   };
-  if (s_.rotary()) { pin_.resize(size_t(n)); pex_.resize(size_t(n)); }
+  if (s_.rotary()) { pin_.resize(size_t(n * ports)); pex_.resize(size_t(n)); port_open_.assign(size_t(3 * n * ports), 0); }
   std::vector<size_t> cuts;
   for (int k = 0; k < G; k++) {
     Group q; const int p0 = k ? half : 0, p1 = k || G == 1 ? n : half; q.first = p0 * per; q.last = p1 * per; q.pipe0 = net_.pipes.size();
     group_.push_back(q);
     if (k) cuts.push_back(net_.pipes.size());
-    for (int i = p0; i < p1; i++) {
-      const int r = runner_[size_t(i)] = pipe(s_.runner_mm + mouth * s_.runner_d0_mm, s_.runner_d0_mm, s_.runner_d1_mm, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3);
+    for (int i = p0 * ports; i < p1 * ports; i++) {
+      const double d0 = s_.runner_d0_mm * s_.runner_share(i % ports), d1 = s_.runner_d1_mm * s_.runner_share(i % ports);
+      const int r = runner_[size_t(i)] = pipe(s_.runner_mm + mouth * d0, d0, d1, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3);
       join(r, 0, &vol_[size_t(plenum_)].res, rounded);
       net_.pipes[size_t(r)].end[1] = {s_.rotary() ? &pin_[size_t(i)].gas : &cres_[size_t(i)], 0, 0, 0, 1};
       net_.pipes[size_t(r)].end[1].own = true;
@@ -238,19 +240,20 @@ double Engine::total_mass() const {
   double m = net_.mass();
   for (auto& v : vol_) m += v.mass();
   for (auto& c : cyl_) m += c.mass();
-  return m + leaked_;
+  return m + leaked_kg();
 }
 
 // Everything that belongs to some of the cylinders only: valves, fuel, pipes, and the gas in the cylinders.
 void Engine::step_group(int g, double dt) {
   Group& q = group_[size_t(g)];
   const double dth = omega * dt, rpm = crank_rpm(), cycle = chamber_->cycle(), fire = chamber_->fire();
-  q.leak = q.leak_H = 0;
+  const int ports = s_.ports_per_rotor();
   // ---- valves at mid step ----
   for (size_t i = size_t(q.first); i < size_t(q.last); i++) {
     double a = local_angle(int(i)) + 0.5 * dth;
     if (a >= cycle) a -= cycle;
     open_in_[i] = ports_->intake(a) * own_[i].valve; open_ex_[i] = ports_->exhaust(a) * own_[i].valve;
+    if (s_.rotary()) for (int k = 0; k < ports; k++) port_open_[i * size_t(ports) + size_t(k)] = ports_->intake(k, a) * own_[i].valve;
     if (!s_.rotary()) { net_.pipes[size_t(runner_[i])].end[1].area_eff = open_in_[i]; net_.pipes[size_t(header_[i])].end[0].area_eff = open_ex_[i]; }
     Cylinder& c = cyl_[i];
     if (open_in_[i] > 0 || open_ex_[i] > 0) {
@@ -267,7 +270,9 @@ void Engine::step_group(int g, double dt) {
   if (fuel_on) for (size_t i = size_t(q.first); i < size_t(q.last); i++) {
     const double far = own_[i].fuel / afr_;
     if (open_in_[i] <= 0) continue;
-    const int p = runner_[size_t(s_.pipe_of(int(i)))], nc = net_.pipes[size_t(p)].n;
+    for (int port = 0; port < ports; port++) {
+    if (s_.rotary() && port_open_[i * size_t(ports) + size_t(port)] <= 0) continue;
+    const int p = runner_[size_t(s_.pipe_of(int(i)) * ports + port)], nc = net_.pipes[size_t(p)].n;
     for (int k = std::max(0, nc - 3); k < nc; k++) {
       const double V = net_.area(p, k + 0.5) * net_.pipes[size_t(p)].dx, rho = net_.density(p, k), yf = net_.y_fuel(p, k), yb = net_.y_burned(p, k);
       const double air = rho * V * (1 - yf - yb), need = air * far - rho * V * yf;
@@ -277,11 +282,12 @@ void Engine::step_group(int g, double dt) {
         net_.inject(p, k, need, need * (gas_->mix(1, 0).enthalpy(298.15) - 0.5 * 308e3));
       }
     }
+    }
   }
   // ---- gas ----
   net_.step_share(g, dt);
   if (s_.rotary()) for (size_t i = size_t(q.first); i < size_t(q.last); i++) task_[i].in = Inflow();
-  if (s_.rotary()) for (int r = q.first / 3; r < q.last / 3; r++) { hand_out(pin_[size_t(r)], true, dt); hand_out(pex_[size_t(r)], false, dt); leak_seals(r, dt); }
+  if (s_.rotary()) for (int r = q.first / 3; r < q.last / 3; r++) { for (int k = 0; k < ports; k++) hand_out(pin_[size_t(r * ports + k)], k, dt); hand_out(pex_[size_t(r)], -1, dt); leak_seals(r, dt); }
   // ---- cylinders ----
   for (size_t i = size_t(q.first); i < size_t(q.last); i++) {
     Cylinder& c = cyl_[i];
@@ -337,31 +343,32 @@ void Engine::step_group(int g, double dt) {
 // Chamber k of a rotor burns k turns after the first, so the chamber ahead of it is k - 1: its trailing apex is this one's
 // leading apex.
 void Engine::open_rotor_ports(int rotor, double dt) {
-  auto view = [&](PortView& v, std::vector<double>& open, double& area) {
+  const int ports = s_.ports_per_rotor();
+  auto view = [&](PortView& v, int port, double& area) {
     double sum = 0; int n = 0;
     v.who[0] = v.who[1] = -1;
-    for (int i = 3 * rotor; i < 3 * rotor + 3; i++) if (open[size_t(i)] > 0 && n < 2) { v.who[n++] = i; sum += open[size_t(i)]; }
+    for (int i = 3 * rotor; i < 3 * rotor + 3; i++) if (port_area(i, port) > 0 && n < 2) { v.who[n++] = i; sum += port_area(i, port); }
     area = sum;
     if (!n) return;
     double p = 0, T = 0, yf = 0, yb = 0;
     for (int k = 0; k < n; k++) {
       const Cylinder& c = cyl_[size_t(v.who[k])];
-      const double w = v.share[k] = open[size_t(v.who[k])] / sum, M = c.chamber_mass();
+      const double w = v.share[k] = port_area(v.who[k], port) / sum, M = c.chamber_mass();
       p += w * c.p; T += w * c.T; yf += w * c.m[kFuel] / M; yb += w * c.m[kBurned] / M;
     }
     v.gas.set(p, T, gas_->mix(yf, yb), yf, yb);
   };
   for (int i = 3 * rotor; i < 3 * rotor + 3; i++) if ((open_in_[size_t(i)] > 0 || open_ex_[size_t(i)] > 0) && cyl_[size_t(i)].two_zone) { const Inflow none; const double a = local_angle(i); cyl_[size_t(i)].step(a, a, 0, false, none, NAN, cal_, walls_[size_t(i)], crank_rpm()); }
-  view(pin_[size_t(rotor)], open_in_, net_.pipes[size_t(runner_[size_t(rotor)])].end[1].area_eff);
-  view(pex_[size_t(rotor)], open_ex_, net_.pipes[size_t(header_[size_t(rotor)])].end[0].area_eff);
+  for (int k = 0; k < ports; k++) view(pin_[size_t(rotor * ports + k)], k, net_.pipes[size_t(runner_[size_t(rotor * ports + k)])].end[1].area_eff);
+  view(pex_[size_t(rotor)], -1, net_.pipes[size_t(header_[size_t(rotor)])].end[0].area_eff);
   (void)dt;
 }
-void Engine::hand_out(PortView& v, bool intake, double dt) {
+void Engine::hand_out(PortView& v, int port, double dt) {
   Reservoir& r = v.gas;
   auto add = [&](int i, const Reservoir& q, double w) {
     Inflow& in = task_[size_t(i)].in;
     in.m[kAir] += w * (q.dm - q.dmf - q.dmb); in.m[kFuel] += w * q.dmf; in.m[kBurned] += w * q.dmb; in.H += w * q.dH; in.jet_J += w * q.jet; in.m_out += w * q.out;
-    if (intake) now_[size_t(i)].air_kg += w * q.dm;
+    if (port >= 0) now_[size_t(i)].air_kg += w * q.dm;
   };
   for (int k = 0; k < 2; k++) if (v.who[k] >= 0) add(v.who[k], r, v.share[k]);
   r.clear();
@@ -369,7 +376,7 @@ void Engine::hand_out(PortView& v, bool intake, double dt) {
   // As a seal crosses the port, gas passes from one chamber to the next through both parts of the opening in turn.
   Reservoir side[2];
   double A[2];
-  for (int k = 0; k < 2; k++) { const Cylinder& c = cyl_[size_t(v.who[k])]; const double M = c.chamber_mass(); side[k].set(c.p, c.T, c.fresh_mix(), c.m[kFuel] / M, c.m[kBurned] / M); A[k] = (intake ? open_in_ : open_ex_)[size_t(v.who[k])]; }
+  for (int k = 0; k < 2; k++) { const Cylinder& c = cyl_[size_t(v.who[k])]; const double M = c.chamber_mass(); side[k].set(c.p, c.T, c.fresh_mix(), c.m[kFuel] / M, c.m[kBurned] / M); A[k] = port_area(v.who[k], port); }
   orifice(side[0], side[1], A[0] * A[1] / std::hypot(A[0], A[1]), dt);
   for (int k = 0; k < 2; k++) add(v.who[k], side[k], 1);
 }
@@ -465,7 +472,7 @@ void Engine::step(double dt) {
   if (live_) for (size_t e = 0; e < mouth_.size(); e++) stir_mouth(mouth_[e], 0.5e-3 * s_.tail_d_mm);
   plen_sum_ += pl.p * dt; t_cycle_ += dt;
   torque_ = 0;
-  for (const Group& q : group_) { torque_ += q.torque; exh_H_ += q.exh_H; exh_m_ += q.exh_m; col_sum_ += q.col_sum; leaked_ += q.leak; leaked_H_ += q.leak_H; }
+  for (Group& q : group_) { torque_ += q.torque; exh_H_ += q.exh_H; exh_m_ += q.exh_m; col_sum_ += q.col_sum; leaked_ += q.leak; leaked_H_ += q.leak_H; q.leak = q.leak_H = 0; }
   exh_H_ += rest.exh_H; exh_m_ += rest.exh_m; col_sum_ += rest.col_sum;
   for (size_t i = 0; i < cyl_.size(); i++) {
     Cylinder& c = cyl_[i];

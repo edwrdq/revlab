@@ -77,10 +77,11 @@ class PistonChamber final : public WorkingChamber {
 
 // The six numbers that may be calibrated, one set for every engine. See docs/CALIBRATION.md.
 struct RotaryCalibration {  // rotary only, one set for all. Allowed ranges are in docs/CALIBRATION.md
-  double leak_mm2 = 1.0;         // each apex seal
-  double wall_heat = 1.5;
-  double slot_turbulence = 1.0;  // on the shear in the slot
-  double friction_A_Pa = 0.2e5, friction_C_Pa_s_m = 0.094e5;
+  // Fitted to the Renesis High Power alone. All five sit on the edge of what was allowed: see docs/CALIBRATION.md
+  double leak_mm2 = 0.5;         // each apex seal
+  double wall_heat = 1.0;
+  double slot_turbulence = 2.0;  // on what the flow along the slot makes
+  double friction_A_Pa = 0.1e5, friction_C_Pa_s_m = 0.04e5;
 };
 struct Calibration {
   RotaryCalibration rotary;
@@ -172,7 +173,7 @@ class Cylinder {
   void step_single(double th0, double th1, double dt, bool closed, const Inflow& in, const Calibration& c, const Walls& w, double rpm);
   void step_burning(double th0, double th1, double dt, double open, const Calibration& c, const Walls& w, double rpm);
   double woschni(double Tm, double rpm, double open, const Calibration& c) const;  // open: part of the step with a valve open
-  void turbulence(double dt, double rho_ratio, double jet_J, double m_out, const Calibration& c, double shear_W = 0);
+  void turbulence(double dt, double rho_ratio, double jet_J, double m_out, const Calibration& c, double driven_J_kg = 0);
   std::shared_ptr<const WorkingChamber> ch_;
   std::shared_ptr<const Tables> tab_;
   std::shared_ptr<const GasModel> gas_;

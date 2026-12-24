@@ -128,8 +128,8 @@ class Engine {
   double header_length_m(int cyl) const { return net_.pipes[size_t(header_[size_t(s_.pipe_of(cyl))])].spec.length_m; }
   // rotary: leakage of the seal at a chamber's trailing apex over that of a sound one
   std::vector<double> seal_wear;
-  double leaked_kg() const { return leaked_; }                     // past side and corner seals to the case, net
-  double leaked_J() const { return leaked_H_; }
+  double leaked_kg() const { double m = leaked_; for (auto& q : group_) m += q.leak; return m; }                     // past side and corner seals to the case, net
+  double leaked_J() const { double h = leaked_H_; for (auto& q : group_) h += q.leak_H; return h; }
   void leak_seals(int rotor, double dt);                           // one step of flow past the seals of a rotor
   Openings& ports() { return *ports_; }
   // What has crossed the walls of all chambers since the start, to close the balance
@@ -176,7 +176,9 @@ class Engine {
   struct PortView { Reservoir gas; int who[2] = {-1, -1}; double share[2] = {0, 0}; };
   std::vector<PortView> pin_, pex_;
   void open_rotor_ports(int rotor, double dt);
-  void hand_out(PortView& v, bool intake, double dt);
+  void hand_out(PortView& v, int port, double dt);
+  std::vector<double> port_open_;  // of every intake port, chamber by chamber
+  double port_area(int chamber, int port) const { return port < 0 ? open_ex_[size_t(chamber)] : port_open_[size_t(chamber * s_.ports_per_rotor() + port)]; }  // -1: the exhaust port
   std::vector<int> shared_vols_;
   std::vector<Merge> merges_;  // shared collectors and the pipe each points into
   std::vector<Walls> walls_;

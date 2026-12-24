@@ -176,8 +176,8 @@ void EngineSpec::size_rotary_pipes() {
   for (auto& p : intake_ports) in += p.area_cm2;
   auto round_mm = [](double cm2) { return 2 * std::sqrt(cm2 / kPi) * 10; };
   const double Vtot = displacement_m3() * 1e3;
-  // One pipe stands for all runners of a rotor, as wide as its ports together. It is narrower at the port, where the wall
-  // bends the flow into the side plate.
+  // Every intake port has its own runner. These are the widths of one pipe for all of them, which runner_share() divides. It is
+  // narrower at the port, where the wall bends the flow into the side plate.
   runner_mm = 420; runner_d1_mm = round_mm(0.95 * in); runner_d0_mm = round_mm(1.1 * in);
   plenum_L = std::max(2.0 * Vtot, 1.0);
   throttle_mm = 58 * std::sqrt(std::max(Vtot, 0.4)); duct_mm = 450; duct_d_mm = 1.15 * throttle_mm;  // a chamber breathes every turn: 1.3 times the plate of a piston engine of this name
