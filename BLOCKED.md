@@ -12,6 +12,8 @@ Two tests fail. Both are left failing, with their limits unchanged.
 | 2 | Collectors keep the gas's momentum (Borda-Carnot within 0.004), end corrections at every open mouth, a solver fault fixed | 200.3 hp |
 | 3 | The throttle is fed by the moving air in the duct (it passed 19.7% too little, now 0.3%) | 198.2 hp |
 
+A fourth attempt, separate valve flow for intake and exhaust, was stopped before any F20C run. It rests on one flow bench table that four other measurements contradict. See "Attempt 4" in `docs/CALIBRATION.md`.
+
 Checked and ruled out, on the K20A2: heat transfer in the intake (already 1.7 times the smooth pipe law), knock (the model knocks too late, but that touches 2000 rpm only), grid (under 0.5% from 12 to 2.5 mm), valve flow (below). Details in `docs/CALIBRATION.md`.
 
 **Best explanation.** The F20C follows the K20A2 at 1.05 times its power; the real ratio is 1.20. Two things hold the model down:
@@ -29,6 +31,8 @@ A measured F20C cam card and manifold drawings would settle the second point.
 3. Throttle fix and new constants: +18 rpm.
 4. Finer steps (250 instead of 500 rpm) and more lengths: 5825 rpm at 400 mm, then 5875, 5850, 5843 and 4875 rpm at 650, 900, 1200 and 1500 mm.
 5. Other engines, 400 to 900 mm: K20A2 6847 to 6099 (as the test wants), flat-4 5831 to 3197 (as the test wants), single stays at 2500, the lowest speed run; inline-6 5191 to 5769, V8 4813 to 5666, V12 5770 to 5899 (the wrong way).
+
+6. Other physics, same test: header friction and heat down 30%, collector volume × 0.3 and × 2, runner friction × 2, intake flow × 1.09: +13 to +23 rpm. Exhaust flow shaped like the one K20A2 bench table: -164 rpm, which would pass, but four other measurements contradict that table's low-lift values (0.62 of the law against 0.93 to 1.18), so it is not used.
 
 **Best explanation.** The header does what it should, but the peak belongs to the intake. In the test's engine the longer header raises mean torque from 2500 to 4500 rpm by 5.3% and lowers it from 7000 to 9000 rpm by 2.3%. The 330 mm runner puts a strong peak at 5850 rpm, and the header isn't strong enough to move it. With a 200 mm runner instead, the peak goes 5047, 3783, 3097, 2500 rpm for 400, 650, 900 and 1200 mm.
 

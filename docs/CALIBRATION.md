@@ -104,3 +104,30 @@ The F20C has also run live in the window tests. Only its speed and computing loa
 Sources for the flow figures: https://www.k20a.org/threads/flowbench-data-k20a2-head.10689/, https://www.k20a.org/threads/cfm-s-on-a-k20a2-head.64689/, https://honda-tech.com/forums/all-motor-naturally-aspirated-44/worth-porting-k20a-head-1340843/, https://honda-tech.com/forums/honda-s2000-5/k20-f20-power-diff-1773304/page2/, https://www.team-integra.net/threads/is-this-enough-flow-for-my-peak-whp-goal.70816/. Read as search results, not on the pages themselves.
 
 4. Commit ac36949 and later, as part of `./check.sh --long` on fresh clones: physics and constants unchanged since run 3, same result, **198.2 hp at 8250 rpm, 141.6 lb-ft at 6250 rpm.** Every full check runs the F20C again; only a changed result gets a new entry here.
+
+### Attempt 4: separate valve flow for intake and exhaust. Tried, not adopted
+
+Run on the K20A2 and on stage 5's header engine only, constants as frozen. The F20C was not run with any of these.
+
+| Change | Header 400 to 900 mm moves the torque peak | K20A2 power peak | K20A2 torque peak |
+|---|---|---|---|
+| none | +18 rpm | 188.5 hp at 7750 | 136.5 lb-ft at 6750 |
+| intake flow × 1.09, the level most heads show | +13 | 193.8 hp, outside 6900 to 7900 | 139.9 lb-ft, outside 5100 to 6900 |
+| exhaust flow shaped like the one K20A2 table | **-164, would pass** | 183.4 hp at 7500 | 137.7 lb-ft at 6000 |
+| both | **-160, would pass** | 188.2 hp at 7250, 0.8% clear of the limit | 139.9 lb-ft at 6750, 0.4% clear |
+| header friction × 0.7 / header heat × 0.7 | +23 / +16 | about the same | about the same |
+| collector volume × 0.3 / × 2 | +22 / +22 | about the same | about the same |
+| runner friction × 2 | +21 | 182.9 hp at 7750 | 133.8 lb-ft, outside |
+
+The K20A2 exhaust table would fix the header test and give the K20A2 clear peaks. But other heads don't show its low flow at small lift. Measured over the law in `valve_area`:
+
+| Exhaust side | 2.5 mm | 5.1 mm | 7.6 mm | 10.2 mm |
+|---|---|---|---|---|
+| K20A2, the one table | **0.62** | **0.88** | 1.09 | 1.06 |
+| B18C, Portflow (may not be stock) | 1.02 | 1.18 | 1.19 | 1.17 |
+| B18C, R&D Dyno | 1.18 | | 1.01 | |
+| 4G63, first post | 0.93 | 1.00 | 1.02 | 0.95 |
+| 4G63, second post | 1.12 | 1.20 | | |
+
+So the law stays. Taking the odd table out of five because it gives the wanted answer would be shaping the result. **This is still the best lead there is:** a trustworthy exhaust flow curve of a stock K20A2 head, from 1 to 10 mm lift, would decide it. More sources: https://www.dsmtuners.com/threads/4g63-cylinder-head-flow-bench-results.170275/ and a B-series table found by search, both read as search results.
+
