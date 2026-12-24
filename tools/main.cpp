@@ -1,10 +1,12 @@
 // Command line program on the same library as the app.
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include "app.hpp"
 #include "engine.hpp"
+#include "scenes.hpp"
 #include "tables.hpp"
 #include <chrono>
 #include <vector>
@@ -13,6 +15,9 @@ static int usage() {
   fprintf(stderr, "usage: revlab-tool <command>\n"
                   "  calc <x>                  the self test number\n"
                   "  sweep <engine.json> [from to step]   full-load power and torque\n"
+                  "  solve <engine.json> <rpm> [throttle]  one speed, solved until cycles repeat\n"
+                  "  wav <engine.json> <idle|rev|limiter|pull> <out.wav>   the live engine's sound\n"
+                  "  live <engine.json> [rpm]  speed of the live engine on this computer\n"
                   "  tables [out.bin]          solve the chemistry tables again\n"
                   "  frame <out.ppm> [w h]     write a viewport image\n");
   return 2;
@@ -41,6 +46,36 @@ int main(int argc, char** argv) {
       printf("  rpm  lb-ft     hp    VE  IMEP  PMEP  FMEP  pmax spark   mbt kn  CA50  burn resid  Texh   BTE  Pcol  Tivc  Pivc  U/Sp uv/Sp us/Sp    NO cyc\n");
       for (auto& e : r) printf("%5.0f %6.1f %6.1f %5.3f %5.2f %5.2f %5.2f %5.1f %5.1f %5.1f %2s %5.1f %5.1f %5.3f %5.0f %5.3f %5.3f %5.0f %5.2f %5.2f %5.2f %5.2f %5.0f %3d\n", e.rpm, e.torque_Nm / 1.355818, e.power_W / 745.7, e.ve, e.imep_Pa / 1e5, e.pmep_Pa / 1e5, e.fmep_Pa / 1e5, e.p_max_Pa / 1e5, e.spark_deg, e.mbt_deg, e.knock_limited ? "KL" : "", e.th_50_deg, e.burn_deg, e.residual, e.T_exhaust_K, e.bte, e.p_collector_Pa / 1e5, e.T_ivc, e.p_ivc / 1e5, e.K_speed, e.u_ivc, e.u_prime / (2 * s.stroke_mm * 1e-3 * e.rpm / 60), e.NO_ppm, e.cycles);
       printf("%.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+      return 0;
+    }
+    if ((c == "solve" && argc > 3) || (c == "wav" && argc > 4) || (c == "live" && argc > 2)) {
+      const rl::EngineSpec s = rl::EngineSpec::load(argv[2]);
+      const auto t = std::make_shared<const rl::Tables>(rl::Tables::load(std::string(REVLAB_ROOT) + "/data/tables.bin"));
+      if (c == "solve") {
+        rl::SteadyOptions o;
+        if (argc > 4) o.throttle = atof(argv[4]);
+        const auto e = rl::solve_speed(s, t, rl::Calibration(), atof(argv[3]), o);
+        printf("%s at %.0f rpm\n  torque %.1f N m (%.1f lb-ft), power %.1f kW (%.1f hp), volumetric efficiency %.3f, brake efficiency %.1f%%\n"
+               "  peak pressure %.1f bar, exhaust %.0f K, spark %.1f degrees before top centre%s, NO %.0f ppm, settled after %d cycles\n",
+               s.name.c_str(), e.rpm, e.torque_Nm, e.torque_Nm / 1.355818, e.power_W / 1e3, e.power_W / 745.7, e.ve, 100 * e.bte, e.p_max_Pa / 1e5, e.T_exhaust_K, e.spark_deg, e.knock_limited ? " (held back by knock)" : "", e.NO_ppm, e.cycles);
+      } else if (c == "wav") {
+        rl::Live e(s, t, rl::Live::Spark::Inline, 0);
+        const rl::Scene q = rl::play_scene(e, argv[3]);
+        rl::write_wav(argv[4], q.sound);
+        double hi = 0;
+        for (float v : q.sound) hi = std::max(hi, double(std::fabs(v)));
+        printf("%s: %.1f s, loudest sample %.2f of full scale\n", argv[4], double(q.sound.size()) / rl::Live::kRate, hi);
+      } else {
+        for (int g = 0; g < 3; g++) {
+          rl::Live e(s, t, rl::Live::Spark::Thread, g);
+          e.throttle = 1; e.hold_rpm = argc > 3 ? atof(argv[3]) : s.limit_rpm;
+          std::vector<float> b(96);
+          for (int k = 0; k < 250; k++) e.generate(b.data(), 96);
+          const auto a = std::chrono::steady_clock::now();
+          for (int k = 0; k < 500; k++) e.generate(b.data(), 96);
+          printf("grid %d: %d cells, %.0f%% of one core at %.0f rpm\n", g, e.cells(), 100 * std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(), e.rpm.load());
+        }
+      }
       return 0;
     }
     if (c == "tables") {

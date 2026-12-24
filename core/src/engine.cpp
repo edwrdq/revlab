@@ -16,6 +16,9 @@ double valve_area(double L, double D, double cd) {
   return cd * curtain / std::sqrt(std::sqrt(1 + r2 * r2));
 }
 
+// Header pipes meet the axis of a collector at 15 to 20 degrees. Estimate, the same for every engine.
+static constexpr double kMergeCos = 0.95;
+
 static double table(const std::vector<std::pair<double, double>>& t, double x) {
   if (x <= t.front().first) return t.front().second;
   for (size_t i = 1; i < t.size(); i++) if (x <= t[i].first) return t[i - 1].second + (x - t[i - 1].first) / (t[i].first - t[i - 1].first) * (t[i].second - t[i - 1].second);
@@ -72,11 +75,13 @@ void Engine::build(const Grid& g) {
   // Handbook of Hydraulic Resistance, ch. 3), about 0.15 for the cone of a collector.
   const double square = entry_cd(0.5), cone = entry_cd(0.15), rounded = entry_cd(0.04);
   // Flanged or not, a pipe mouth behaves as if it were longer by about 0.6 radii (Levine and Schwinger, Phys. Rev. 73, 1948)
+  // This holds for every end that opens into the air, the plenum or a muffler chamber. Collectors have none: there the
+  // gas goes on into a pipe of similar width.
   const double mouth = 0.6 * 0.5;
   duct_ = pipe(s_.duct_mm + mouth * s_.duct_d_mm, s_.duct_d_mm, s_.duct_d_mm, g.intake_m * 1.5, amb_.T_K, 0, amb_.T_K, 1.2, s_.duct_loss, 0);
   join(duct_, 0, &air_in_, rounded); join(duct_, 1, &vol_[size_t(throttle_vol_)].res, cone);
   for (int i = 0; i < n; i++) {
-    runner_.push_back(pipe(s_.runner_mm, s_.runner_d0_mm, s_.runner_d1_mm, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3));
+    runner_.push_back(pipe(s_.runner_mm + mouth * s_.runner_d0_mm, s_.runner_d0_mm, s_.runner_d1_mm, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3));
     join(runner_.back(), 0, &vol_[size_t(plenum_)].res, rounded);
     net_.pipes[size_t(runner_.back())].end[1] = {&cres_[size_t(i)], 0, 0, 0, 1};
   }
@@ -91,6 +96,7 @@ void Engine::build(const Grid& g) {
   for (int k = 0; k < groups; k++) {
     secondary_.push_back(pipe(s_.secondary_mm, s_.secondary_d_mm, s_.secondary_d_mm, g.exhaust_m, 850, 1, 750, 1.3, 0.2, 1.2));
     join(secondary_.back(), 0, &vol_[size_t(pair_vol[size_t(k)])].res, cone);
+    merges_.push_back({pair_vol[size_t(k)], secondary_.back()});
     join(secondary_.back(), 1, &vol_[size_t(collector_[size_t(s_.bank[size_t(s_.header_pairs[size_t(k)][0] - 1)])])].res, cone);
   }
   std::vector<int> m1, m2;
@@ -98,14 +104,15 @@ void Engine::build(const Grid& g) {
   // when two banks share one exhaust each brings its own pipe, sized for its share
   const double share = banks > s_.exhausts ? 1 / std::sqrt(2.0) : 1;
   for (int b = 0; b < banks; b++) {
-    down_.push_back(pipe(s_.pipe_mm, s_.pipe_d_mm * share, s_.pipe_d_mm * share, g.exhaust_m * 1.5, 800, 1, 650, 1.3, s_.pipe_loss, 1.0));
+    down_.push_back(pipe(s_.pipe_mm + mouth * s_.pipe_d_mm * share, s_.pipe_d_mm * share, s_.pipe_d_mm * share, g.exhaust_m * 1.5, 800, 1, 650, 1.3, s_.pipe_loss, 1.0));
     join(down_.back(), 0, &vol_[size_t(collector_[size_t(b)])].res, cone);
+    merges_.push_back({collector_[size_t(b)], down_.back()});
     join(down_.back(), 1, &vol_[size_t(m1[size_t(std::min(b, s_.exhausts - 1))])].res, square);
   }
   for (int e = 0; e < s_.exhausts; e++) {
-    mid_.push_back(pipe(s_.muffler_pipe_mm, s_.muffler_pipe_d_mm, s_.muffler_pipe_d_mm, g.exhaust_m * 1.5, 700, 1, 600, 1.3, 0.3, 1));
+    mid_.push_back(pipe(s_.muffler_pipe_mm + 2 * mouth * s_.muffler_pipe_d_mm, s_.muffler_pipe_d_mm, s_.muffler_pipe_d_mm, g.exhaust_m * 1.5, 700, 1, 600, 1.3, 0.3, 1));
     join(mid_.back(), 0, &vol_[size_t(m1[size_t(e)])].res, square); join(mid_.back(), 1, &vol_[size_t(m2[size_t(e)])].res, square);
-    tail_.push_back(pipe(s_.tail_mm + mouth * s_.tail_d_mm, s_.tail_d_mm, s_.tail_d_mm, g.exhaust_m * 1.5, 700, 1, 550, 1.2, 0.2, 1));
+    tail_.push_back(pipe(s_.tail_mm + 2 * mouth * s_.tail_d_mm, s_.tail_d_mm, s_.tail_d_mm, g.exhaust_m * 1.5, 700, 1, 550, 1.2, 0.2, 1));
     join(tail_.back(), 0, &vol_[size_t(m2[size_t(e)])].res, square); join(tail_.back(), 1, &air_out_, square);
   }
   net_.finish();
@@ -200,6 +207,7 @@ void Engine::step(double dt) {
   // exhaust temperature as a gauge would average it: enthalpy flow over mass flow where the headers end
   for (int c : collector_) { const Reservoir& r = vol_[size_t(c)].res; if (r.dm > 0 || r.out > 0) { exh_H_ += vol_[size_t(c)].T * r.out; exh_m_ += r.out; } col_sum_ += vol_[size_t(c)].p * dt / double(collector_.size()); }
   for (auto& v : vol_) v.update(*gas_, dt);
+  for (const Merge& q : merges_) { auto& end = net_.pipes[size_t(q.pipe)].end[0]; end.ram = collector_ram(vol_[size_t(q.vol)], net_.area(q.pipe, 0), end.thrust, kMergeCos); }
   plen_sum_ += pl.p * dt; t_cycle_ += dt;
   for (size_t p = 0; p < net_.pipes.size(); p++) { pipe_heat_[p] += net_.pipes[p].heat_W * dt; pipe_Tg_[p] += net_.temperature(int(p), net_.pipes[p].n / 2) * dt; }
   // ---- cylinders ----
@@ -219,6 +227,7 @@ void Engine::step(double dt) {
       r.clear();
     } else if (ivc_[i] < 0 && a0 > kPi && a0 < 2 * kPi) {  // the valves have just shut: choose the spark
       ivc_[i] = a0;
+      closings_++; last_closed_ = int(i);
       CylinderReport& q = now_[i];
       q.p_ivc = c.p; q.T_ivc = c.T;
       const double Sp = std::max(geo_.mean_piston_speed(rpm), 0.1);

@@ -4,6 +4,7 @@
 #include <string>
 #include "audio.hpp"
 #include "json.hpp"
+#include "live.hpp"
 #include "raster.hpp"
 
 namespace rl {
@@ -20,12 +21,21 @@ class App {
 
  private:
   void draw_test_mesh(double t);
+  void draw_engine();
+  Json start_engine(const std::string& id, bool null_device, int coarseness);  // hold mutex_
+  void watch_load();                                                           // hold mutex_
   std::string data_dir_;
   std::mutex mutex_;
   AudioOut audio_;
   Frame frame_;
-  std::string view_ = "test";
+  std::string view_ = "engine";
   double phase_ = 0;
   uint64_t frames_drawn_ = 0;
+  std::shared_ptr<const Tables> tables_;
+  std::shared_ptr<Live> live_;      // shared with the frame that is being drawn
+  std::string engine_id_, note_;
+  EngineSpec spec_;
+  double load_ = 0, load_busy_ = 0, load_made_ = 0;  // share of real time the sound thread needs
+  LiveView picture_;
 };
 }  // namespace rl

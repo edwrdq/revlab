@@ -2,6 +2,7 @@
 // wall heat and carried composition. Pipe ends meet reservoirs (cylinders, volumes, the outside air) through
 // orifices; every flux that leaves a pipe enters its reservoir, so the network conserves mass and energy exactly.
 #pragma once
+#include <algorithm>
 #include <vector>
 #include "gas.hpp"
 
@@ -16,8 +17,8 @@ double nozzle_psi(double ratio, const NozzleGamma& g);
 struct Reservoir {  // gas at rest that pipe ends and orifices see
   double p = 1e5, T = 300, R = 287, gamma = 1.4, h = 0, yf = 0, yb = 0;
   // what has flowed in during this step
-  double dm = 0, dmf = 0, dmb = 0, dH = 0, out = 0, jet = 0;
-  void clear() { dm = dmf = dmb = dH = out = jet = 0; }
+  double dm = 0, dmf = 0, dmb = 0, dH = 0, out = 0, jet = 0, push = 0;  // push: momentum, kg m/s
+  void clear() { dm = dmf = dmb = dH = out = jet = push = 0; }
   void set(double p_Pa, double T_K, const GasModel::Mix& m, double y_fuel, double y_burned) {
     p = p_Pa; T = T_K; R = m.R; gamma = 1 + m.R / m.cv(T_K); h = m.enthalpy(T_K); yf = y_fuel; yb = y_burned;
   }
@@ -29,6 +30,7 @@ struct Volume {  // a plenum or junction
   double V = 1e-3, m[kLumps] = {}, U = 0, T = 300, p = 1e5;
   double wall_area = 0, wall_K = 300, h_W_m2K = 0;
   Reservoir res;
+  double push = 0, head = 0;       // of the gas inside, as it came in: momentum flux in N and dynamic pressure in Pa
   void fill(const GasModel& g, double p_Pa, double T_K, double yf, double yb);
   void update(const GasModel& g, double dt);  // takes in res.d*, then clears it
   double mass() const { return m[0] + m[1] + m[2]; }
@@ -42,6 +44,14 @@ struct PipeSpec {
   double heat = 1.0;      // times the Reynolds analogy value
 };
 
+// A collector is a volume whose pipes point down its outlet, so the gas does not stop in it. Momentum across it gives
+//   p A + J cos = p_out A + rho_out u_out^2 A, with J the momentum flux that came in,
+// which for one pipe is the Borda-Carnot loss of a sudden widening, (1 - a)^2 velocity heads (Idelchik, ch. 4). To the
+// outlet pipe that looks like a reservoir at p + ram. No more than the dynamic pressure that came in can be regained.
+inline double collector_ram(const Volume& v, double outlet_area_m2, double thrust_out_Pa, double cos_angle) {
+  return std::clamp(v.push * cos_angle / outlet_area_m2 - 0.5 * thrust_out_Pa, 0.0, v.head);
+}
+
 // Discharge coefficient of a pipe entry that loses K velocity heads: the drop from rest is (1 + K) heads, so the
 // flow is 1 / sqrt(1 + K) of the ideal.
 inline double entry_cd(double K) { return 1 / std::sqrt(1 + K); }
@@ -50,7 +60,7 @@ class PipeNet {
  public:
   // null: closed. area_eff holds for both directions; cd_in is a discharge coefficient for flow that enters the
   // pipe here, see entry_cd. mdot outward, kg/s
-  struct End { Reservoir* res = nullptr; double area_eff = 0; double last_s = 0; double mdot = 0; double cd_in = 1; };
+  struct End { Reservoir* res = nullptr; double area_eff = 0; double last_s = 0; double mdot = 0; double cd_in = 1; double ram = 0; double thrust = 0; double slope = 0; };  // ram: Pa above the reservoir, see collector_ram; thrust: rho u^2 inward, Pa
   struct Pipe { int first = 0, n = 0; double dx = 0; End end[2]; double wall_K = 300, heat_W = 0; PipeSpec spec; };
   std::vector<Pipe> pipes;
 

@@ -40,8 +40,14 @@ void Volume::fill(const GasModel& g, double p0, double T0, double yf, double yb)
 void Volume::update(const GasModel& g, double dt) {
   m[kAir] += res.dm - res.dmf - res.dmb; m[kFuel] += res.dmf; m[kBurned] += res.dmb;
   U += res.dH + h_W_m2K * wall_area * (wall_K - T) * dt;
+  const double res0_in = res.dm + res.out, res0_out = res.out, res0_push = res.push, res0_jet = res.jet;
   res.clear();
-  const double M = mass(), yf = m[kFuel] / M, yb = m[kBurned] / M;
+  const double M = mass();
+  // what came in replaces what was there, at the rate the volume is swept
+  const double in = std::max(res0_in, 0.0), f = std::min(std::max(in, res0_out) / M, 1.0);
+  push += f * (res0_push / dt - push);
+  if (in > 0) head += f * (res0_jet / in * M / V - head); else head -= f * head;
+  const double yf = m[kFuel] / M, yb = m[kBurned] / M;
   const auto x = g.mix(yf, yb);
   T = x.T_from_energy(U / M, T);
   p = M * x.R * T / V;
@@ -270,6 +276,39 @@ void PipeNet::boundaries(double dt) {
 static inline double wave_p(double g, double s) { return std::max(1 + g * s * (1 + (g + 1) * s * (0.25 + s * (1.0 / 12 + (3 - g) / 96 * s))), 0.02); }
 static inline double wave_r(double g, double s) { return std::max(1 + s * (1 + (3 - g) * s * (0.25 + (2 - g) / 12 * s)), 0.05); }
 
+// Root of a rising function between lo and hi. Starts from the last step's root and slope, which are nearly right, so two
+// or three evaluations are usual; falls back to false position with bisection.
+template <class F> static inline double rising_root(F&& f, double lo, double hi, double x, double& slope, double tol) {
+  if (x > lo && x < hi && slope > 0) {
+    double f0 = f(x);
+    for (int i = 0; i < 5; i++) {
+      if (f0 < 0) lo = x; else hi = x;
+      double nx = x - f0 / slope;
+      // The slope of the last step may be far too steep now, which would make a wrong start look like the answer. So the
+      // first correction is never trusted: it moves at least far enough to measure the slope again.
+      if (i == 0 && std::fabs(nx - x) < 1e-4) nx = x + (f0 < 0 ? 1e-4 : -1e-4);
+      if (!(nx > lo && nx < hi)) break;
+      if (std::fabs(nx - x) < tol) return nx;
+      const double f1 = f(nx), k = (f1 - f0) / (nx - x);
+      if (k > 0) slope = k;
+      x = nx; f0 = f1;
+    }
+  }
+  double fl = f(lo), fh = f(hi);
+  x = 0.5 * (lo + hi);
+  for (int i = 0; i < 40; i++) {
+    const double v = f(x);
+    if (v < 0) { lo = x; fl = v; } else { hi = x; fh = v; }
+    double nx = fh > fl ? lo - fl * (hi - lo) / (fh - fl) : 0.5 * (lo + hi);
+    if (i % 3 == 2) nx = 0.5 * (lo + hi);
+    const bool done = std::fabs(nx - x) < tol || hi - lo < tol;
+    x = nx;
+    if (done) break;
+  }
+  if (hi > lo && fh > fl) slope = (fh - fl) / (hi - lo);
+  return x;
+}
+
 // The flow through the face is what the orifice passes. Going out, the face speed is searched only up to the speed of
 // sound: beyond it the flow per area falls again and the search would find a false answer.
 void PipeNet::end_flux(Pipe& q, int side, double dt) {
@@ -287,28 +326,32 @@ void PipeNet::end_flux(Pipe& q, int side, double dt) {
   e.mdot = 0;
   if (!e.res || e.area_eff <= 0) { put(0, p_wall, 0, 0, 0, 0); return; }
   Reservoir& res = *e.res;
-  const double sr = std::min(e.area_eff / A, 1.0);
-  if (p_wall > res.p) {  // out of the pipe
+  const double sr = std::min(e.area_eff / A, 1.0), pr = res.p + e.ram;
+  e.thrust = 0;
+  if (p_wall > pr) {  // out of the pipe
     const NozzleGamma ng = nozzle_gamma(g);
     // sonic face: u = c_face, so 1 + (g - 1) s / 2 = m - s with m = un / c
     const double m = un / c, us = m >= 1 ? un : c * (m - (m - 1) * 2 / (g + 1));
-    double lo = 0, hi = us, pf = 0, rf = 0, G = 0;
+    const double lo = 0, hi = us;
+    double pf = 0, rf = 0, G = 0;
     auto eval = [&](double uf) {
       const double s = m - uf / c;
       pf = p * wave_p(g, s); rf = r * wave_r(g, s); G = rf * uf;
       const double M2 = uf * uf * rf / (g * pf), p0 = pf * (1 + 0.5 * g * M2 * (1 + 0.25 * M2)), a02 = pf / rf * (1 + 0.5 * (g - 1) * M2);  // R T0
-      return G - sr * p0 / std::sqrt(a02) * nozzle_psi(res.p / p0, ng);
+      return G - sr * p0 / std::sqrt(a02) * nozzle_psi(pr / p0, ng);
     };
-    double fl = eval(lo), fh = eval(hi), uf = std::clamp(un, lo, hi);
-    if (fh <= 0) uf = hi;  // sonic at the face
-    else for (int i = 0; i < 40; i++) {
-      const double f = eval(uf);
-      if (f < 0) { lo = uf; fl = f; } else { hi = uf; fh = f; }
-      double nu = lo - fl * (hi - lo) / (fh - fl);
-      if (i % 3 == 2) nu = 0.5 * (lo + hi);
-      if (std::fabs(nu - uf) < 1e-7 * c || hi - lo < 1e-7 * c) { uf = nu; break; }
-      uf = nu;
-    }
+    double uf;
+    if (sr >= 1) {  // a full opening: the face is at the outside pressure, unless it is sonic first
+      double s = m - us / c;
+      if (p * wave_p(g, s) >= pr) uf = us;
+      else {
+        s = (pr / p - 1) / g;
+        for (int i = 0; i < 4; i++) { const double d = (p * wave_p(g, s) - pr) / (p * g * (1 + 0.5 * (g + 1) * s)); s -= d; if (std::fabs(d) < 1e-8) break; }
+        uf = std::clamp(un - s * c, 0.0, us);
+      }
+    } else if (eval(hi) <= 0) uf = hi;  // sonic at the face
+    else uf = c * rising_root([&](double x) { return eval(x * c); }, lo / c, hi / c, e.last_s, e.slope, 1e-7);
+    e.last_s = sr >= 1 ? 0 : uf / c;
     eval(uf);
     const double Rg = R_[ci] + (yf - yf_[ci]) * (gas_.R[kFuel] - gas_.R[kAir]) + (yb - yb_[ci]) * (gas_.R[kBurned] - gas_.R[kAir]);
     const double Tf = pf / (rf * Rg), en = e_[ci] + cv_[ci] * (Tf - T_[ci]) + (yf - yf_[ci]) * ef_[ci] + (yb - yb_[ci]) * eb_[ci];
@@ -319,32 +362,27 @@ void PipeNet::end_flux(Pipe& q, int side, double dt) {
     if (G > 0) {  // speed through the orifice, for the jet energy: continuity at the downstream pressure, at most sonic
       const double v = std::min(G / sr * Rg * Tf / std::max(res.p, 0.53 * pf), c);
       res.jet += 0.5 * G * k * v * v;
+      res.push += G * k * uf;
     }
     e.mdot = G * A;
   } else {  // into the pipe
     const NozzleGamma ng = nozzle_gamma(res.gamma);
-    const double G0 = sr * e.cd_in * res.p / std::sqrt(res.R * res.T), cp = res.gamma / (res.gamma - 1) * res.R;
+    const double G0 = sr * e.cd_in * pr / std::sqrt(res.R * res.T), cp = res.gamma / (res.gamma - 1) * res.R;
     // searched in s, from the closed end to where the face would be at reservoir pressure (the series lies above 1 + g s)
-    double lo = un / c, hi = std::max((res.p / p - 1) / g, lo), G = 0, uf = 0, rf = 0, pf = 0;
+    const double lo = un / c, hi = std::max((pr / p - 1) / g, lo);
+    double G = 0, uf = 0, rf = 0, pf = 0;
     auto eval = [&](double s) {  // rises with s
       uf = s * c - un;  // inward speed
       pf = p * wave_p(g, s);
       const double Tf = std::max(res.T - 0.5 * uf * uf / cp, 0.4 * res.T);
       rf = pf / (res.R * Tf);
-      G = G0 * nozzle_psi(pf / res.p, ng);
+      G = G0 * nozzle_psi(pf / pr, ng);
       return rf * uf - G;
     };
-    double fl = eval(lo), fh = eval(hi), s = e.last_s > lo && e.last_s < hi ? e.last_s : 0.5 * (lo + hi);
-    for (int i = 0; i < 40; i++) {
-      const double f = eval(s);
-      if (f < 0) { lo = s; fl = f; } else { hi = s; fh = f; }
-      double ns = fh > fl ? lo - fl * (hi - lo) / (fh - fl) : 0.5 * (lo + hi);
-      if (i % 3 == 2) ns = 0.5 * (lo + hi);
-      if (std::fabs(ns - s) < 1e-8 || hi - lo < 1e-8) { s = ns; break; }
-      s = ns;
-    }
+    const double s = hi > lo ? rising_root(eval, lo, hi, e.last_s, e.slope, 1e-8) : lo;
     eval(s);
     e.last_s = s;
+    e.thrust = G * uf;
     const double H = G * res.h;
     put(-G, pf, -uf, -H, res.yf, res.yb);
     const double k = A * dt;

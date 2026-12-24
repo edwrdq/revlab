@@ -223,3 +223,67 @@ TEST(4, "Strong outflow") {
     check_max(w, 100 * std::fabs(out / (flux * n.area(0, 50) * end) - 1), 3.0, "%");
   }
 }
+
+// One pipe into a collector and a wider one out. Slow, steady flow loses (1 - a)^2 velocity heads of total pressure, the
+// Borda-Carnot loss of a sudden widening; a plain volume loses the whole head.
+TEST(4, "Collector") {
+  const GasModel g(1.0);
+  for (double d2 : {0.045, 0.054, 0.07}) {
+    PipeNet n(g);
+    n.add(smooth(0.3, .04, .04), 0.01); n.add(smooth(0.3, d2, d2), 0.01);
+    Reservoir a, b; a.set(1.03e5, 300, g.mix(0, 0), 0, 0); b.set(1e5, 300, g.mix(0, 0), 0, 0);
+    Volume v; v.V = 2e-4; v.fill(g, 1e5, 300, 0, 0);
+    n.pipes[0].end[0] = {&a, 1, 0, 0, 1}; n.pipes[0].end[1] = {&v.res, 1, 0, 0, 1};
+    n.pipes[1].end[0] = {&v.res, 1, 0, 0, 1}; n.pipes[1].end[1] = {&b, 1, 0, 0, 1};
+    n.fill(0, 1e5, 300, 0, 0); n.fill(1, 1e5, 300, 0, 0); n.finish();
+    double loss = 0, t = 0; int k = 0;
+    while (t < 0.6) {
+      const double dt = n.max_dt(0.8);
+      n.step(dt); v.update(g, dt);
+      n.pipes[1].end[0].ram = collector_ram(v, n.area(1, 0), n.pipes[1].end[0].thrust, 1.0);
+      t += dt;
+      if (t > 0.5) {
+        const double q1 = 0.5 * n.density(0, 29) * std::pow(n.velocity(0, 29), 2), q2 = 0.5 * n.density(1, 0) * std::pow(n.velocity(1, 0), 2);
+        loss += (n.pressure(0, 29) + q1 - n.pressure(1, 0) - q2) / q1; k++;
+      }
+    }
+    const double ar = std::pow(0.04 / d2, 2);
+    char w[96];
+    snprintf(w, sizeof w, "40 to %.0f mm: total pressure lost in velocity heads, less (1 - a)^2 = %.3f", 1e3 * d2, (1 - ar) * (1 - ar));
+    check_max(w, std::fabs(loss / k - (1 - ar) * (1 - ar)), 0.1);
+  }
+}
+
+// A valve end is solved from the last step's answer. Whatever the last step was, the answer must be the one a cold start gives.
+TEST(4, "Pipe end after a sudden change") {
+  const GasModel g(1.0);
+  uint32_t s = 7;
+  auto rnd = [&](double a, double b) { s = s * 1664525u + 1013904223u; return a + (b - a) * (s / 4294967296.0); };
+  double worst = 0;
+  int big = 0;
+  for (int k = 0; k < 4000; k++) {
+    const double p1 = std::exp(rnd(std::log(0.4e5), std::log(4e5))), p2 = std::exp(rnd(std::log(0.4e5), std::log(4e5))), T1 = rnd(300, 1400), T2 = rnd(300, 1400);
+    // half of the first states are close to balance, where the flow changes most steeply with pressure
+    const double r1 = k % 2 ? p1 * (1 + (rnd(0, 1) < 0.5 ? -1 : 1) * std::pow(10, rnd(-9, -2))) : std::exp(rnd(std::log(0.03e5), std::log(60e5))), r2 = std::exp(rnd(std::log(0.03e5), std::log(60e5)));
+    const double a1 = std::exp(rnd(std::log(1e-6), std::log(2e-3))), a2 = std::exp(rnd(std::log(1e-6), std::log(2e-3))), u = rnd(-150, 150);
+    double m[2];
+    for (int cold = 0; cold < 2; cold++) {
+      PipeNet n(g);
+      n.add(smooth(0.1, .04, .04), 0.01);
+      Reservoir a;
+      auto put = [&](double p, double T, double pr, double Tr, double area, double v) {
+        a.set(pr, Tr, g.mix(0, 0), 0, 0);
+        n.pipes[0].end[1].res = &a; n.pipes[0].end[1].area_eff = area;
+        n.fill(0, p, T, 0, 0, v); n.finish();
+        n.step(1e-9);
+      };
+      if (!cold) put(p1, T1, r1, T2, a1, 0);
+      put(p2, T2, r2, T1, a2, u);
+      m[cold] = n.pipes[0].end[1].mdot;
+    }
+    const double e = std::fabs(m[0] - m[1]) / std::max(std::fabs(m[1]), 1e-4);
+    worst = std::max(worst, e); big += e > 1e-3;
+  }
+  note("4000 random pairs of states, %d differ by more than 0.1%%", big);
+  check_max("largest difference between a warm and a cold start", 100 * worst, 0.1, "%");
+}

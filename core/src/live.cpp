@@ -1,0 +1,201 @@
+#include "live.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace rl {
+// The microphone is 1 m behind the left tailpipe. A second one is 1.2 m to the right of the first, and the intake mouth is
+// 2.5 m away at the front. A pipe mouth is a simple source: p = d(mass flow)/dt / (4 pi r), later by r / 343 m/s (Morse and
+// Ingard, Theoretical Acoustics, ch. 7). Delays count from the nearest source.
+static constexpr double kTail_m = 1.0, kTailApart_m = 1.2, kIntake_m = 2.5, kSound_m_s = 343, kFullScale_Pa = 14.0;
+static constexpr int kAhead = 48;            // 1 ms look-ahead
+static constexpr double kCeiling = 0.95;     // the limiter keeps the sound under this
+static constexpr double kPlateTime_s = 0.05; // a foot moves the throttle from shut to open in about this time
+
+Grid Live::grid_for(int c) {
+  // cells no shorter than about one sound-rate step allows, so that one step per sample is usual
+  static const double in[3] = {0.020, 0.030, 0.045}, ex[3] = {0.034, 0.048, 0.070};
+  Grid g; g.intake_m = in[c]; g.exhaust_m = ex[c];
+  return g;
+}
+
+Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode) {
+  if (level >= 0) build(std::min(level, 2));
+  else {
+    // Time each grid at the speed limit and take the finest that needs less than 60% of one core.
+    for (int k = 0; k < 3; k++) {
+      build(k);
+      e_->omega = spec_.limit_rpm * 2 * kPi / 60; e_->throttle = plate_ = 1; throttle = 1; hold_rpm = spec_.limit_rpm;
+      const Spark keep = spark_mode_;
+      spark_mode_ = Spark::Thread;  // no worker yet, so no searches
+      float b[96];
+      double worst = 0;
+      for (int r = 0; r < 4; r++) {
+        const auto a = std::chrono::steady_clock::now();
+        for (int i = 0; i < 12; i++) generate(b, 96);
+        const double d = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count() / (12 * 96.0 / kRate);
+        if (r) worst = r == 1 ? d : std::min(worst, d);
+      }
+      spark_mode_ = keep;
+      throttle = 0; hold_rpm = 0;
+      if (worst < 0.6 || k == 2) { build(k); break; }
+    }
+  }
+  if (spark_mode_ == Spark::Thread) worker_ = std::thread([this] { spark_loop(); });
+}
+Live::~Live() {
+  { std::lock_guard<std::mutex> l(job_mutex_); quit_ = true; }
+  job_cv_.notify_all();
+  if (worker_.joinable()) worker_.join();
+}
+
+void Live::build(int level) {
+  level_ = level;
+  e_ = std::make_unique<Engine>(spec_, tab_, Calibration(), grid_for(level));
+  e_->omega = 1.3 * spec_.idle_rpm * 2 * kPi / 60;  // the starter has just let go
+  e_->spark_mode = Engine::SparkMode::Map;
+  e_->spark_deg = 15;
+  plate_ = 0; cut_ = 0;
+  std::fill(&far_[0][0], &far_[0][0] + 2 * kFar, 0.0); far_i_ = 0;
+  q_out_[0] = q_out_[1] = q_in_ = hp_x_ = hp_y_ = lp1_ = lp2_ = 0; turned_ = work_ = 0;
+  idle_i_ = 0.8e-5 * spec_.displacement_m3() * 1e3;  // m2, near what idling takes
+  ahead_.assign(kAhead, 0.f); ahead_i_ = 0; limit_gain_ = 1;
+  hold_ = 0; rate_ = 0; last_rpm_ = 1.3 * spec_.idle_rpm;
+  view_.cyl.resize(size_t(spec_.cylinders)); view_.name = spec_.name;
+}
+
+// ---- spark ----
+// A map by speed and manifold pressure, corrected all the time by the same search Solve uses: now and then a cylinder that
+// has just closed its valves is copied and its best spark is found. The map only carries the answer between searches.
+double Live::spark_guess(double rpm, double p) const {
+  const double load = std::clamp(p / 1e5, 0.2, 1.2);
+  return 12 + 12 * std::min(rpm / 6000, 1.3) + 18 * (1 - load);
+}
+void Live::solve_spark(const Job& j) {
+  const auto a = std::chrono::steady_clock::now();
+  const SparkResult r = best_spark(*j.c, j.th0, j.evo, j.rpm, Calibration(), j.w, 1.5 * kDeg);
+  const double best = (2 * kPi - r.best) / kDeg, off = std::clamp(best - spark_guess(j.rpm, j.p), -25.0, 25.0), was = spark_offset_.load();
+  spark_offset_.store(was + 0.5 * (off - was));
+  spark_busy_s.store(spark_busy_s.load() + std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
+}
+void Live::spark_loop() {
+  for (;;) {
+    std::unique_ptr<Job> j;
+    { std::unique_lock<std::mutex> l(job_mutex_); job_cv_.wait(l, [&] { return quit_ || job_; }); if (quit_) return; j = std::move(job_); }
+    solve_spark(*j);
+  }
+}
+void Live::offer_spark(int cyl) {
+  since_spark_ = 0;
+  auto j = std::make_unique<Job>();
+  j->c = std::make_unique<Cylinder>(e_->cylinder(cyl));
+  j->th0 = e_->local_angle(cyl); j->evo = e_->evo_angle(); j->rpm = e_->crank_rpm(); j->p = e_->plenum_pressure(); j->w = e_->walls(cyl);
+  if (spark_mode_ == Spark::Inline) { solve_spark(*j); return; }
+  if (!worker_.joinable()) return;
+  std::unique_lock<std::mutex> l(job_mutex_, std::try_to_lock);  // the sound never waits
+  if (l.owns_lock() && !job_) { job_ = std::move(j); l.unlock(); job_cv_.notify_one(); }
+}
+
+// ---- driver, idle and limiter ----
+void Live::control(double dt) {
+  Engine& e = *e_;
+  const double r = e.crank_rpm(), want = std::clamp(throttle.load(std::memory_order_relaxed), 0.0, 1.0), hold = hold_rpm.load(std::memory_order_relaxed);
+  plate_ += std::clamp(want - plate_, -dt / kPlateTime_s, dt / kPlateTime_s);
+  e.throttle = plate_;
+  // Idle: a controller on an air bypass, as an idle valve does it, and on the spark, which answers at once. It looks ahead
+  // by a quarter of a second along the present fall or rise of speed, because the manifold takes about that long to fill.
+  rate_ += dt / 0.06 * ((r - last_rpm_) / dt - rate_); last_rpm_ = r;
+  double spark_trim = 0;
+  if (hold <= 0 && plate_ < 0.02) {
+    const double idle = spec_.idle_rpm, err = (idle - r) / idle, soon = (idle - (r + 0.25 * rate_)) / idle, unit = 2e-5 * spec_.displacement_m3() * 1e3;
+    const bool near = r < 1.3 * idle || (std::fabs(rate_) < 0.6 * idle && r < 4 * idle);  // settled, or hanging too high
+    if (near) idle_i_ = std::clamp(idle_i_ + unit * 0.35 * std::clamp(err, -0.6, 0.3) * dt, 0.1 * unit, 4 * unit);
+    e.idle_air = std::clamp(idle_i_ + unit * 0.8 * std::clamp(soon, -0.4, 1.5), 0.0, 6 * unit);
+    spark_trim = -8 + 25 * std::clamp(err, -0.3, 0.4);  // idle runs a little late, to have some spark in hand
+  } else e.idle_air = idle_i_;
+  // limiter: fuel off above the limit, back on 2% below
+  if (hold <= 0) { if (r > spec_.limit_rpm) cut_ = 1; else if (r < 0.98 * spec_.limit_rpm) cut_ = 0; } else cut_ = 0;
+  e.fuel_on = cut_ == 0;
+  limiting.store(cut_ != 0, std::memory_order_relaxed);
+  const double g = std::clamp(spark_guess(r, e.plenum_pressure()) + spark_offset_.load(std::memory_order_relaxed) + spark_trim, -10.0, 55.0);
+  e.spark_deg = g;
+  spark_deg.store(g, std::memory_order_relaxed);
+}
+
+void Live::step_sample(double flow_out[2], double& flow_in) {
+  Engine& e = *e_;
+  const double dt = 1.0 / kRate;
+  const int sub = std::clamp(int(std::ceil(dt / e.max_dt())), 1, 6);
+  const double h = dt / sub;
+  flow_out[0] = flow_out[1] = flow_in = 0;
+  const double hold = hold_rpm.load(std::memory_order_relaxed);
+  for (int k = 0; k < sub; k++) {
+    e.step(h);
+    const double net = e.gas_torque() - e.friction_torque();
+    work_ += net * e.omega * h; turned_ += e.omega * h;
+    for (int j = 0; j < std::min(e.outlets(), 2); j++) flow_out[j] += e.outlet_flow(j) / sub;
+    flow_in += e.inlet_flow() / sub;
+    if (hold > 0) {
+      const double pull = pull_rpm_s.load(std::memory_order_relaxed);
+      if (hold_ <= 0 || pull <= 0) hold_ = hold;
+      hold_ = std::min(hold_ + pull * h, spec_.limit_rpm);
+      e.omega = hold_ * 2 * kPi / 60;
+    } else {
+      hold_ = 0;
+      // the starter turns a stalled engine at 250 rpm
+      e.omega = std::max(e.omega + net / spec_.inertia_kg_m2 * h, 250 * 2 * kPi / 60);
+    }
+  }
+  if (turned_ >= 4 * kPi) { torque_mean_ = work_ / turned_; torque_Nm.store(torque_mean_, std::memory_order_relaxed); turned_ = work_ = 0; }
+}
+
+void Live::generate(float* out, int n) {
+  const double dt = 1.0 / kRate;
+  // high pass at 20 Hz: a loudspeaker can't make less, and the mean flow must not move it. Low pass at 9 kHz, two poles:
+  // the grid carries little above that.
+  const double hp = std::exp(-2 * kPi * 20 * dt), lp = 1 - std::exp(-2 * kPi * 9000 * dt);
+  const double scale = kRate / (4 * kPi * kFullScale_Pa), r2 = std::hypot(kTail_m, kTailApart_m);
+  static const int late2 = int((r2 - kTail_m) / kSound_m_s * kRate), late_in = int((kIntake_m - kTail_m) / kSound_m_s * kRate);
+  double peak = 0;
+  for (int i = 0; i < n; i++) {
+    if (i % 24 == 0) control(24 * dt);
+    const int closed_before = e_->closings();
+    double qo[2], qi;
+    step_sample(qo, qi);
+    since_spark_ += dt;
+    if (e_->closings() != closed_before && since_spark_ > 0.05) offer_spark(e_->last_closed());
+    const int now = far_i_, mask = kFar - 1;
+    far_i_ = (far_i_ + 1) & mask;
+    far_[0][now] = (qo[1] - q_out_[1]) / r2; far_[1][now] = (q_in_ - qi) / kIntake_m;
+    const double src = ((qo[0] - q_out_[0]) / kTail_m + far_[0][(now - late2) & mask] + far_[1][(now - late_in) & mask]) * scale;
+    q_out_[0] = qo[0]; q_out_[1] = qo[1]; q_in_ = qi;
+    hp_y_ = hp * (hp_y_ + src - hp_x_); hp_x_ = src;
+    lp1_ += lp * (hp_y_ - lp1_); lp2_ += lp * (lp1_ - lp2_);
+    // Limiter: the gain falls ahead of a peak over 1 ms and comes back over 0.1 s, so the wave shape stays whole.
+    const float x = float(lp2_), late = ahead_[size_t(ahead_i_)];
+    ahead_[size_t(ahead_i_)] = x; ahead_i_ = (ahead_i_ + 1) % kAhead;
+    const double need = std::fabs(x) * limit_gain_ > 0.9 * kCeiling ? 0.9 * kCeiling / std::fabs(x) : 1.0;
+    limit_goal_ = std::min(need, limit_goal_ + dt / 0.1 * (1 - limit_goal_));
+    limit_gain_ += (limit_goal_ - limit_gain_) * (limit_goal_ < limit_gain_ ? 1.0 / 12 : 1.0 / 480);
+    const double y = std::clamp(late * limit_gain_, -kCeiling, kCeiling);
+    out[i] = float(y);
+    peak = std::max(peak, std::fabs(y));
+  }
+  rpm.store(e_->crank_rpm(), std::memory_order_relaxed);
+  plate.store(plate_, std::memory_order_relaxed);
+  manifold_Pa.store(e_->plenum_pressure(), std::memory_order_relaxed);
+  seconds.store(seconds.load(std::memory_order_relaxed) + n * dt, std::memory_order_relaxed);
+  peak_out.store(std::max(peak, 0.995 * peak_out.load(std::memory_order_relaxed)), std::memory_order_relaxed);
+  std::unique_lock<std::mutex> l(view_mutex_, std::try_to_lock);
+  if (l.owns_lock()) {
+    const double S = spec_.stroke_mm * 1e-3;
+    for (int i = 0; i < spec_.cylinders; i++) {
+      const Cylinder& c = e_->cylinder(i);
+      auto& v = view_.cyl[size_t(i)];
+      v.drop = float(c.geometry().drop(e_->local_angle(i)) / S); v.p_bar = float(c.p / 1e5); v.T_K = float(c.two_zone ? c.T_b : c.T);
+      v.burned = float(c.burned_fraction()); v.lift_in = float(e_->intake_lift(i) / 0.012); v.lift_ex = float(e_->exhaust_lift(i) / 0.012); v.bank = spec_.bank[size_t(i)]; v.fire = c.two_zone;
+    }
+  }
+}
+void Live::view(LiveView& v) { std::lock_guard<std::mutex> l(view_mutex_); v = view_; }
+}  // namespace rl

@@ -49,12 +49,12 @@ class Chamber {
 
 // The six numbers that may be calibrated, one set for every engine. See docs/CALIBRATION.md.
 struct Calibration {
-  double turbulence_intensity = 1.0;
+  double turbulence_intensity = 0.9;
   double turbulence_decay = 1.0;
-  double wall_heat = 1.7;
-  double friction_A_Pa = 0.35e5;
-  double friction_C_Pa_s_m = 0.07e5;
-  double valve_discharge = 1.08;
+  double wall_heat = 1.45;
+  double friction_A_Pa = 0.2e5;
+  double friction_C_Pa_s_m = 0.086e5;
+  double valve_discharge = 0.96;
 
   // Friction, S. K. Chen and P. F. Flynn, SAE 650733: FMEP = A + B p_max + C Sp + D Sp^2. Pumping is not in it.
   // B and D are fixed at commonly used values (https://x-engineer.org/mechanical-efficiency-friction-mean-effective-pressure-fmep/).

@@ -156,3 +156,23 @@ TEST(5, "Energy") {
   note("air in %.4g g, out %.4g g, fuel %.3g g, change of stored mass %.2g g", in * 1e3, out * 1e3, fuel * 1e3, (e->total_mass() - m0) * 1e3);
   check_max("air + fuel - exhaust - stored, relative to air", 100 * std::fabs(in + fuel - out - (e->total_mass() - m0)) / in, 1.0, "%");
 }
+
+// In an engine whose cylinders are all alike, one that breathes much less than the others is a solver fault.
+TEST(5, "Every cylinder breathes") {
+  double worst = 0; std::string where;
+  for (const char* id : {"k20a2", "flat4", "inline6"}) for (double k : {1.0, 1.1, 1.3}) {
+    EngineSpec s = preset(id);
+    s.runner_mm *= k;
+    for (double rpm = 2500; rpm <= 8001; rpm += 500) {
+      Engine e(s, tables(), Calibration(), Grid());
+      e.omega = rpm / 60 * 2 * kPi;
+      e.spark_mode = Engine::SparkMode::Map; e.spark_deg = 22;
+      for (int c = 0; c < 10; c++) e.run_cycle();
+      double lo = 1e9, hi = 0;
+      for (int c = 0; c < s.cylinders; c++) { lo = std::min(lo, e.last(c).air_kg); hi = std::max(hi, e.last(c).air_kg); }
+      if (1 - lo / hi > worst) { worst = 1 - lo / hi; where = s.name + ", runner " + std::to_string(int(s.runner_mm)) + " mm, " + std::to_string(int(rpm)) + " rpm"; }
+    }
+  }
+  note("largest spread: %s", where.c_str());
+  check_max("least air of any cylinder below the most", 100 * worst, 15, "%");
+}

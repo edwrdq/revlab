@@ -9,8 +9,32 @@
 <body>
 <main>
   <section class="panel">
-    <h1>Viewport</h1>
-    <canvas id="view" width="720" height="540" aria-label="Engine viewport"></canvas>
+    <h1 id="engine-name">No engine running</h1>
+    <canvas id="view" width="720" height="540" aria-label="Moving picture of the cylinders"></canvas>
+  </section>
+  <section class="panel" id="controls">
+    <h1>Engine</h1>
+    <div class="row">
+      <label for="preset">Engine</label>
+      <select id="preset"></select>
+    </div>
+    <button id="run" class="wide" aria-pressed="false">Start engine</button>
+    <p id="rpm-line"><output id="rpm">0</output> <span>rpm</span></p>
+    <div id="tacho" aria-hidden="true"><div id="needle"></div><div id="red"></div></div>
+    <p id="torque">&nbsp;</p>
+    <button id="gas" class="wide">Throttle: hold here, or hold Space</button>
+    <div class="row">
+      <label for="throttle">Set throttle</label>
+      <input id="throttle" type="range" min="0" max="100" value="0">
+      <output id="throttle-out">0%</output>
+    </div>
+    <button id="pull" class="wide">Full pull, 1500 rpm to the limit</button>
+    <div class="row">
+      <label for="volume">Volume</label>
+      <input id="volume" type="range" min="0" max="100" value="40">
+      <output id="volume-out">40%</output>
+    </div>
+    <p id="status" role="status"></p>
   </section>
   <section class="panel" id="selftest">
     <h1>Self test</h1>

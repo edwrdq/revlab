@@ -34,3 +34,27 @@ Six numbers may be calibrated. There is one set for every engine, and none is ti
 
 Every run of the F20C for power or torque, in order. Its estimates were fixed in commit 7adef74, except the muffler passage and tail diameter noted above, which changed for both cars before the first run.
 
+1. Commit f19f1b1, constants as frozen: **201.2 hp at 8250 rpm, 139.9 lb-ft at 6500 rpm.** Limits are 204 to 276 hp, 7500 to 9100 rpm and 130 to 176 lb-ft. Power misses by 1.4%, the rest passes.
+
+### Physics corrected after run 1
+
+- Collectors were still volumes, so gas arriving from a header lost its whole velocity. They now keep the momentum that points down the outlet. New stage 4 test "Collector": the loss agrees with Borda-Carnot, (1 - a)^2 velocity heads, within 0.004.
+- The end correction for open pipe mouths (0.6 radii) was used for the inlet duct and the tail only. It now also holds for runner mouths in the plenum and pipes in the muffler.
+- The knock model was checked, because it never limits the K20A2. In a CFR octane engine (600 rpm, spark 13° early, burn 10 to 90% in about 26°) it knocks with 5% of the charge left at a compression of about 9 for 100 octane and 6.7 for 90. The real engine is near 7.9 and 6.6. No fault found, nothing changed.
+- A fault of my own while speeding up the pipe-end solver: a remembered slope could make the search stop on a wrong flow, and in some cases one cylinder then ran at vacuum. Two tests now catch it: stage 4 "Pipe end after a sudden change" and stage 5 "Every cylinder breathes". Both fail on the faulty code. Fits made with that code were thrown away.
+- Since the physics changed, the six constants were fitted again, on the K20A2 alone, F20C not run in between. The path, with everything that was dropped:
+  1. 1.6 / 1.1 / 1.7 / 0.21 / 0.093 / 0.93: fitted with the fault above. Dropped.
+  2. 1.28 / 0.62 / 1.335 / 0.243 / 0.0828 / 0.93 (230 trials): put the K20A2 torque peak at 2750 rpm, outside the limit, and burned 10 to 90% in only 12 crank degrees at 2000 to 4500 rpm. Real four-valve engines take about 20 to 30. Dropped.
+  3. The burn duration (about 25 to 27 degrees) went into the score, as a check on physics that the power figures can't give. 120 trials gave 0.90 / 1.005 / 1.454 / 0.222 / 0.0782 / 0.947. The K20A2 power peak then fell at 8000 rpm, just outside.
+  4. A scan around that point for the set with the clearest peaks on the K20A2. Frozen:
+
+| Constant | Frozen value | Allowed |
+|---|---|---|
+| Turbulence intensity | 0.9 | 0.5 to 2 |
+| Turbulence decay | 1.0 | 0.5 to 2 |
+| Wall heat | 1.45 | 0.8 to 2 |
+| Friction A | 0.20 bar | 0.2 to 0.6 |
+| Friction C | 0.086 bar/(m/s) | 0.04 to 0.12 |
+| Valve discharge | 0.96 | 0.85 to 1.15 |
+
+How firm this is: power and torque levels are well inside their limits, the two peak speeds are not. K20A2 power stays within 0.3 hp from 7500 to 8000 rpm, and torque at 3000 rpm is 0.15% below the peak at 6750. So both speed checks pass by about 0.1% of power or torque. The levels are a result; the exact peak speeds were chosen by the fit.

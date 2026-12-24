@@ -86,6 +86,8 @@ class Engine {
   double total_mass() const;
   uint64_t firings() const { return firings_; }
   double knock_level() const { return knock_level_; }
+  int closings() const { return closings_; }     // counts every time a cylinder has just shut its valves to compress
+  int last_closed() const { return last_closed_; }
   double ivc_angle(int cyl) const { return ivc_[size_t(cyl)]; }
   double evo_angle() const { return evo_; }
   double header_wall_K(int cyl) const { return net_.pipes[size_t(header_[size_t(cyl)])].wall_K; }
@@ -109,6 +111,8 @@ class Engine {
   Reservoir air_in_, air_out_;
   std::vector<Cylinder> cyl_;
   std::vector<Reservoir> cres_;
+  struct Merge { int vol, pipe; };
+  std::vector<Merge> merges_;  // collectors and the pipe each points into
   std::vector<Walls> walls_;
   std::vector<CylinderReport> now_, last_;
   std::vector<double> fire_, ivc_, spark_, spark_follow_, lift_in_, lift_ex_, p_exh_work_;
@@ -121,6 +125,7 @@ class Engine {
   double fuel_injected_ = 0, air_in_kg_ = 0;
   std::vector<double> pipe_heat_, pipe_Tg_;
   double knock_level_ = 0, fmep_ = 1e5;
+  int closings_ = 0, last_closed_ = 0;
   uint64_t firings_ = 0;
 };
 
