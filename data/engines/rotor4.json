@@ -1,0 +1,5 @@
+{ "id": "rotor4", "name": "4-rotor 2.6 L, peripheral ports", "layout": "rotary", "rotors": 4, "eccentricity_mm": 15, "radius_mm": 105, "width_mm": 80, "compression": 10,
+  "intake_ports": [
+    { "area_cm2": 16, "opens_atdc": -86, "closes_abdc": 75, "kind": "peripheral" } ],
+  "exhaust_port": { "area_cm2": 13, "opens_bbdc": 73, "closes_atdc": 65, "kind": "peripheral" },
+  "throttles": "runners", "split_deg": 10, "idle_rpm": 1500, "redline_rpm": 9000, "limit_rpm": 9300, "octane": 95, "afr": 12.8 }

@@ -27,8 +27,9 @@ class RotorChamber final : public WorkingChamber {
   double heat_length_factor(double V) const override { return std::pow(depth(V), -0.2); }
   double eddy_length(double V) const override { return std::min(depth(V), 0.5 * g_.b_m); }
   double driven_flow(double a, double omega) const override;
+  double next_spark(const Flame& f) const override { return plug_[0] && plug_[1] && !f.lit[1] ? f.spark + split_ : 1e9; }
   void ignite(Flame& f, double a, double V, double v_u, double unburned_kg, double kernel_kg) const override;
-  double front(Flame& f, double V_e, double V, double a, double v_u) const override;
+  double front(Flame& f, double V_e, double V, double a, double v_u, double grown = 0) const override;
   void advance(Flame& f, double gained_kg, double unreached_kg, double V, double a, double v_u) const override;
   void burned_walls(const Flame& f, double V_b, double V, double a, double wall[3]) const override;
 
@@ -46,7 +47,8 @@ class RotorChamber final : public WorkingChamber {
   At at(double a) const;
   double find(const At& r, double share) const;
   static double area_of(const At& r, double s, double b_m);
-  void places(const Flame& f, const At& r, double V, double v_u, double V_e, double s[4]) const;
+  static double second(const Flame& f) { const double held = f.from[0] + f.from[1]; return held > 0 ? f.from[1] / held : 0; }  // share of the trailing plug's flame
+  void places(const Flame& f, const At& r, double V, double V_e, double second, double s[4]) const;
   RotorGeometry g_;
   double split_, slot_, chord_, seal_m_;
   bool plug_[2];

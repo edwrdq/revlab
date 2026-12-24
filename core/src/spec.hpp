@@ -13,7 +13,9 @@ struct CamSet { Lobe intake, exhaust; };
 
 // A port of a rotary engine. Angles are those of the chamber: 0 top centre between exhaust and intake, 270 end of intake,
 // 540 firing top centre, 810 end of expansion, 1080 the cycle.
-struct RotorPort { double area_cm2 = 10, open_deg = 0, close_deg = 330, from_rpm = 0; bool peripheral = false; };
+struct RotorPort { double area_cm2 = 10, open_deg = 0, close_deg = 330, from_rpm = 0; bool peripheral = false;   // an opening beside a side port that starts earlier and feeds the same runner: a bridge port. 0: none
+  double bridge_cm2 = 0, bridge_open_deg = 0, bridge_close_deg = 0;
+};
 
 struct EngineSpec {
   std::string id, name;
@@ -57,6 +59,7 @@ struct EngineSpec {
   double swept_m3() const;              // what all chambers sweep in one cycle
   double cycle_deg() const { return rotary() ? 1080 : 720; }  // the output shaft turns this far before everything repeats
   int pipes_in() const { return rotary() ? rotors : cylinders; }        // intake runners, and header pipes
+  bool runner_throttles = false;  // a butterfly at the mouth of every runner instead of one before the plenum
   int ports_per_rotor() const { return rotary() ? int(intake_ports.size()) : 1; }  // each with a runner of its own
   double runner_share(int k) const { double all = 0; for (auto& p : intake_ports) all += p.area_cm2; return rotary() && all > 0 ? std::sqrt(intake_ports[size_t(k)].area_cm2 / all) : 1; }  // of the diameter one pipe for all would have
   int pipe_of(int i) const { return rotary() ? i / 3 : i; }             // that a cylinder or chamber breathes through

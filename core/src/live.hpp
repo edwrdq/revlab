@@ -51,6 +51,7 @@ class Live {
   int cells() const { return e_->cells(); }
   void view(LiveView& v);
   const Engine& engine() const { return *e_; }  // only while generate() isn't running
+  void wear_seal(int chamber, double times) { e_->seal_wear[size_t(chamber)] = times; }  // rotary, trailing apex seal of a chamber; the same
   double torque_mean() const { return torque_mean_; }  // N m over the last whole engine cycle
 
   static Grid grid_for(int coarseness);
@@ -59,8 +60,11 @@ class Live {
   void build(int level);
   std::unique_ptr<Engine> make_engine(int level) const;
   double time_grid();  // share of real time needed at the speed limit
+  int due_ = 0;  // samples until control() runs again
   void step_sample(double flow_out[2], double& flow_in);
   void control(double dt);
+  // m2 of bypass, the scale of the idle valve. A rotary fills its whole displacement every turn, a four-stroke half of it.
+  double idle_unit() const { return 2e-5 * spec_.displacement_m3() * 1e3 * (spec_.rotary() ? 2 : 1); }
   void offer_spark(int cyl);
   void spark_loop();
   double spark_guess(double rpm, double p_Pa) const;

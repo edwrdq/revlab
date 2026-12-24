@@ -66,3 +66,23 @@ For a short time the test passed because it ran without variation while the app 
 
 Neither was used. A lower heat range or a longer runner would pass the test, but only by picking the answer. Mazda's drawing of the intake, or a measured heat balance of a 13B, would settle it.
 
+
+## 5. Stage R4: pulse rate of a single rotor at 4000 rpm
+
+**The strongest line of the sound is 200.0 Hz, three times the 66.7 Hz of the pulses.** The other seven cases (1 rotor at 8000 rpm, 2, 3 and 4 rotors at half and full speed) are exact.
+
+1. Other ways to find the pulse rate, for all eight cases. Loudest line: this one fails. Pitch by autocorrelation: 3 rotors at 8000 and 4 rotors at 4500 and 9000 rpm fail. Flow out of the exhaust ports: 1 rotor at 4000 (133 Hz) and 3 rotors at 4000 (400 Hz) fail. The test keeps the first and simplest.
+2. How near is it? The first three harmonics are at -0.6, -2.3 and 0.0 dB. At 2000, 3000, 3500 and 5000 rpm a higher harmonic is also loudest, at 4500, 6000 and 8000 the first.
+3. Is it a pipe? One length changed at a time. A header half as long, a runner half as long again or a longer muffler puts another line on top. A longer header or tail, or a shorter runner, does not. No single pipe is the cause.
+
+**Best explanation.** The pulses do come at 66.7 Hz. A single rotor blows down sharply once per turn, and the sound far away is the change of the flow, which raises each harmonic by its number. So the first few come out about equally loud, and the test asks for the loudest. All pipe lengths of this engine are estimates. None was changed to pass.
+
+## 6. Stage 7: throttle to sound of the 4-rotor
+
+**66.0 ms against a limit of 50.** The V12 (30.2) and the Renesis (49.9) pass. The 4-rotor has peripheral ports, idles unevenly on residual gas, and is caught at 800 to 1,100 rpm. The test takes the slowest of four openings: 43 ms in the engine, 23 in the buffers.
+
+1. Shorter buffers, 37 to 23 ms in all. They now keep 5 ms in hand for the V12 on a busy computer. Even with none the engine alone would use 43 of the 50.
+2. Eight other openings: 15 to 27 ms in the engine, 38 to 50 with buffers. So most are inside the limit, and a few are not.
+3. One change at a time, eight openings each, slowest in the engine: idle set to 1800, 2000, 2500 rpm: 22, 25, 24 ms. Twice the inertia 42, runners half as long 24, side ports 25. None makes it certain: now and then the first fresh charge does not burn, and the sound changes one chamber later.
+
+**Best explanation.** It is the engine, not the sound path. The idle speed stays at 1,500 rpm: a tuning course gives about that for heavily ported 13Bs (https://www.hpacademy.com/courses/practical-standalone-tuning/adaptronic-step-6-idle-tuning/). Changing it, or the four moments the test picks, would pass by choosing the answer.

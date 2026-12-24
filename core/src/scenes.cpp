@@ -20,7 +20,11 @@ Scene play_scene(Live& e, const std::string& name) {
   else if (name == "pull") {
     e.throttle = 1; e.hold_rpm = 1500; e.pull_rpm_s = (e.engine().spec().limit_rpm - 1500) / 10; run(10);
     e.hold_rpm = 0; e.pull_rpm_s = 0; e.throttle = 0; run(2.5);
-  } else throw std::runtime_error("no scene called " + name + ": idle, rev, limiter or pull");
+  } else if (name == "slow") {  // no load: the throttle opens a little further every second, then shuts slowly
+    run(1.5); for (int i = 0; i <= 100; i++) { e.throttle = 0.12 * i / 100; run(0.07); } for (int i = 100; i >= 0; i--) { e.throttle = 0.12 * i / 100; run(0.03); } run(2);
+  } else if (name == "lift") {  // 3 s of full load at the redline, then the foot comes off
+    e.throttle = 1; e.hold_rpm = e.engine().spec().redline_rpm; run(3); e.hold_rpm = 0; e.throttle = 0; run(4);
+  } else throw std::runtime_error("no scene called " + name + ": idle, rev, slow, limiter, pull or lift");
   return s;
 }
 

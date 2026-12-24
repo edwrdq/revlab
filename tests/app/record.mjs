@@ -34,7 +34,7 @@ try {
       const t = await cmd(`record stop ${dir}/${id}-${name}`);
       const v = await app.js('return { ...revlab.view.stats, now: performance.now() }');
       e = await engine();
-      const heard = execFileSync(root + 'build/revlab-tool', ['listen', `${dir}/${id}-${name}.wav`, ...(rpm ? [String(rpm)] : [])]).toString().trim();
+      const heard = execFileSync(root + 'build/revlab-tool', ['listen', `${dir}/${id}-${name}.wav`, ...(rpm ? [String(rpm), String(deg)] : [])]).toString().trim();
       const row = { id, name, rpm: Math.round(rpm || e.rpm), grid: e.coarseness, rebuilt: e.coarseness !== g0, load: t.mean_ms / t.block_ms, p99: t.p99_ms / t.block_ms, worst: t.max_ms / t.block_ms, ring_low: t.ring_low_ms, gaps: t.gaps, fps: v.frames / ((v.now - v.since_ms) / 1000), heard };
       rows.push(row);
       note(`${id} ${name} ${row.rpm} rpm, grid ${row.grid}${row.rebuilt ? ' REBUILT' : ''}: block mean ${(100 * row.load).toFixed(0)}%, p99 ${(100 * row.p99).toFixed(0)}%, worst ${(100 * row.worst).toFixed(0)}% of real time, ring low ${row.ring_low.toFixed(1)} ms, ${row.gaps} gaps, ${row.fps.toFixed(0)} fps | ${heard}`);

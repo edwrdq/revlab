@@ -173,7 +173,7 @@ void PipeNet::take_state(const PipeNet& o) {
         b.rho[c] = Real(s[0] / V); b.mom[c] = Real(s[1] / V); b.E[c] = Real(s[2] / V); b.rf[c] = Real(s[3] / V); b.rb[c] = Real(s[4] / V); b.T[c] = Real(T / V);
         if (single_ && o.single_) { b.uo[c] = Real(wall[0] / V); b.y1[c] = Real(wall[1] / V); b.y2[c] = Real(wall[2] / V); }
       }
-      for (int e = 0; e < 2; e++) { End& x = q.end[e]; const End& y = w.end[e]; x.area_eff = y.area_eff; x.last_s = y.last_s; x.slope = 0; x.mdot = y.mdot; x.vdot = y.vdot; x.ram = y.ram; x.thrust = y.thrust; x.zp = y.zp; x.zu = y.zu; x.z_new = q.n != w.n; }
+      for (int e = 0; e < 2; e++) { End& x = q.end[e]; const End& y = w.end[e]; x.area_eff = y.area_eff; x.last_s = y.last_s; x.slope = 0; x.mdot = y.mdot; x.vdot = y.vdot; x.ram = y.ram; x.thrust = y.thrust; x.zp = y.zp; x.zu = y.zu; x.z_dt = y.z_dt; x.z_new = q.n != w.n; }
       set_wall(int(k), w.wall_K);
     }
     speed_ = double(b.primitives(gas_, 0, total_ + 1));
@@ -456,7 +456,12 @@ template <class Real> void PipeNet::ends(Cells<Real>& c, Share& q, double dt) {
       const Reservoir& o = *e.res;
       const double co = std::sqrt(o.gamma * o.R * o.T), L = 0.6133 * e.mouth_m * o.p / (o.R * o.T), tau = 0.4077 * e.mouth_m / co;
       if (e.z_new) { e.za = 0; e.zb = e.zp; e.z_new = false; }  // just taken over from another grid: there is no last speed to compare with
-      else { e.za = L / (dt + tau); e.zb = (tau * e.zp - L * e.zu) / (dt + tau); }
+      else {
+        // speeds belong to the middle of their steps, so after a step of another length the last one is not dt ago
+        const double gap = e.z_dt > 0 ? 0.5 * (e.z_dt + dt) : dt;
+        e.za = L / (gap + tau); e.zb = (tau * e.zp - L * e.zu) / (gap + tau);
+      }
+      e.z_dt = dt;
     }
     const double A = double(c.Af[s ? ci + 1 : ci]);
     if (p_wall > e.res->p + e.ram + e.zb) (e.area_eff >= A ? q.open : q.part).push_back(r); else q.in.push_back(r);

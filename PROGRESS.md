@@ -68,13 +68,31 @@ Both K20A2 peak speeds pass by about 0.1% of power or torque: its curves are nea
 - **Cross-plane over flat-plane V8, half orders: 16.5 dB, limit 20, fails** since headers have individual lengths. See `BLOCKED.md`.
 - No clipping and no clicks in all seven engines at idle, half speed, redline and a throttle lift. All 280 planted clicks of -30 dB are found.
 - Aliasing at most -63.9 dB (V12, redline), limit -60.
-- V12 at redline: 50% of real time on the finest grid, no use of the heap in 10 s.
-- Throttle to sound: 43.9 ms for the V12, limit 50.
+- V12 at redline: 50% of real time on the finest grid, no use of the heap in 10 s. In the window, 10 minutes at 8,200 rpm: 55% on average, 73% in the busiest second, 0 underruns. Ten minutes of revving a K20A2: 0 underruns, 60 fps (both at commit 33f7e8c; `--long` repeats them).
+- Throttle to sound, limit 50: V12 30.2 ms, Renesis 49.9, **4 rotors 66.0, fails** (`BLOCKED.md`, 6).
 - Wall loss 0.89 to 1.12 of Kirchhoff's law. Open end within 0.04 of Levine and Schwinger.
 
 ### Sound files
 Not in git. Make them with `node tests/app/record.mjs <folder>`; the ones from before need commit `5c62fa1`.
 - Before: `sounds/before/v8-{idle,mid,redline,lift}.wav`, `sounds/before/v12-{idle,mid,redline,lift}.wav`, and with a busy computer in `sounds/before-busy/`
 - After: the same names in `sounds/after/`
+
+Rotaries: `sounds/rotary/<engine>-{idle,slow,pull,lift}.wav` for `rotor1`, `renesis_hp`, `renesis_std`, `rotor2_bridge`, `rotor2_peripheral`, `rotor3` and `rotor4`. The three port types on two rotors are `renesis_std` (side), `rotor2_bridge` and `rotor2_peripheral`. Make them again with `./build/revlab-tool wav data/engines/<engine>.json <idle|slow|pull|lift> <out.wav>`.
+
+To listen in the app: start it (above), choose an engine from the list, press Run, and move the throttle.
+
+### Rotary, R0 to R4
+| | Measured | Target | Limits | |
+|---|---|---|---|---|
+| Piston numbers after the split (R0) | 4e-12 change at worst | the same | 1e-9 | pass |
+| Renesis High Power, power | 220.3 hp at 8750 rpm | 238 at 8500 | 214.2 to 261.8 | pass |
+| Renesis High Power, torque | 141.5 lb-ft at 5750 rpm | 159 at 5500 | 143.1 to 174.9 | **fails by 1.1%** |
+| Renesis Standard Power, blind, power | 197.0 hp at 8000 rpm | 197 at 7200 | 167.5 to 226.6 | pass |
+| Renesis Standard Power, blind, torque | 142.9 lb-ft at 6000 rpm | 164 at 5000 | 139.4 to 188.6 | pass |
+
+- Live torque within 6.7% of Solve. Two rotors at 9,000 rpm: 41% of one core.
+- Pulse rate exact in 7 of 8 cases. **1 rotor at 4000 rpm fails**: its third harmonic is loudest by 0.6 dB (`BLOCKED.md`, 5).
+- A worn flank adds 66 dB at a third of shaft speed. A peripheral exhaust port raises the pressure 1.2 times as fast as a side port.
+- At idle, side, bridge and peripheral intakes hold 37, 40 and 39% residual gas, and vary by 19, 110 and 384% from cycle to cycle. The bridge and peripheral engines lope because of it.
 
 Memory stays far below 2 GB.

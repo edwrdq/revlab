@@ -111,6 +111,12 @@ class Engine {
   double outlet_volume_flow(int k) const;                          // m3/s outward: what the outside air feels
   void take_state(const Engine& from);                             // goes on where the same engine on another grid was
   double plenum_pressure() const { return vol_[size_t(plenum_)].p; }
+  // Behind the throttle: the plenum, or the runners when each has its own
+  double manifold_pressure() const {
+    if (!s_.runner_throttles) return plenum_pressure();
+    double p = 0; for (int r : runner_) p += net_.pressure(r, net_.pipes[size_t(r)].n / 2) / double(runner_.size());
+    return p;
+  }
   const CylinderReport& last(int cyl) const { return last_[size_t(cyl)]; }
   double intake_lift(int cyl) const { return ports_->intake_lift(local_angle(cyl)); }
   double exhaust_lift(int cyl) const { return ports_->exhaust_lift(local_angle(cyl)); }
@@ -136,6 +142,7 @@ class Engine {
   struct Ledger { double port_J = 0, work_J = 0, heat_J = 0; };
   const Ledger& ledger() const { return ledger_; }
   double outlet_area(int k) const { const int p = tail_[size_t(k)]; return net_.area(p, net_.pipes[size_t(p)].n); }
+  double header_pressure(int cyl) const { return net_.pressure(header_[size_t(s_.pipe_of(cyl))], 0); }  // Pa, next to the port
   double header_wall_K(int cyl) const { return net_.pipes[size_t(header_[size_t(s_.pipe_of(cyl))])].wall_K; }
   void set_afr(double afr);
   double crank_rpm() const { return omega * 60 / (2 * kPi); }
@@ -145,6 +152,9 @@ class Engine {
   void set_ports();
   void end_of_cycle(int cyl);
   void warm_pipes();
+  void glide_pipe(double dt);
+  std::vector<double> glide_goal_, glide_rate_;  // K and K/s, for each pipe of the live engine
+  size_t glide_at_ = 0;
   EngineSpec s_;
   std::shared_ptr<const Tables> tab_;
   Calibration cal_;
@@ -169,6 +179,7 @@ class Engine {
   };
   std::vector<Group> group_;
   void step_group(int g, double dt);
+  double plate_share() const;  // open part of the throttle
   void step_junctions(const std::vector<int>& vols, const std::vector<Merge>& merges, Group& sum, double dt);
   std::vector<Task> task_;
   std::vector<Reservoir> cres_;

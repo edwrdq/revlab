@@ -192,7 +192,8 @@ static RotorPort rotor_port(const Json& j, bool intake) {
   RotorPort p;
   p.area_cm2 = j.at("area_cm2").num; p.from_rpm = j.get("from_rpm", 0.0); p.peripheral = std::string(j.get("kind", "side")) == "peripheral";
   if (intake) { p.open_deg = j.at("opens_atdc").num; p.close_deg = 270 + j.at("closes_abdc").num; }
-  else { p.open_deg = 810 - j.at("opens_bbdc").num; p.close_deg = 1080 + j.at("closes_atdc").num; }
+  if (const Json* b = j.find("bridge")) { p.bridge_cm2 = b->at("area_cm2").num; p.bridge_open_deg = b->at("opens_atdc").num; p.bridge_close_deg = 270 + b->at("closes_abdc").num; }
+  if (!intake) { p.open_deg = 810 - j.at("opens_bbdc").num; p.close_deg = 1080 + j.at("closes_atdc").num; }
   return p;
 }
 static Lobe lobe(const Json& j) { return {j.at("duration_deg").num, j.at("lift_mm").num, j.at("centre_deg").num}; }
@@ -219,6 +220,7 @@ EngineSpec EngineSpec::from_json(const Json& j) {
     s.size_rotary_pipes();
     s.id = j.get("id", ""); s.name = j.get("name", s.name.c_str());
     numbers(s, j);
+    s.runner_throttles = std::string(j.get("throttles", "one")) == "runners";
     return s;
   }
   const Layout l = lay == "v" ? Layout::V : lay == "flat" ? Layout::Flat : Layout::Inline;

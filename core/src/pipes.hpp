@@ -87,7 +87,7 @@ class PipeNet {
     double thrust = 0;    // rho u^2 inward, Pa
     double slope = 0, vdot = 0;
     double mouth_m = 0;   // above 0: opens into the open air with this radius, which answers with sound radiation
-    double zp = 0, zu = 0, za = 0, zb = 0; bool z_new = false;  // that answer: outside pressure = reservoir + za u + zb, u outward
+    double zp = 0, zu = 0, za = 0, zb = 0, z_dt = 0; bool z_new = false;  // that answer: outside pressure = reservoir + za u + zb, u outward
     bool own = false;     // no other share touches this reservoir: step_share hands over the gas itself
     Got got = {};
   };

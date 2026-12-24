@@ -26,7 +26,8 @@ Grid Live::grid_for(int c) {
 
 // Shares of real time a grid may need when it is measured with nothing else going on. In the window the same engine
 // needs up to 1.8 times as much, because the processor slows down between blocks and other programs share it.
-static constexpr double kOneThread = 0.35, kTwoThreads = 0.60;
+// A second thread saves a small engine little and spends as much again on waiting, so it is only taken above 0.42.
+static constexpr double kOneThread = 0.42, kTwoThreads = 0.60;
 
 Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level, int gas_threads, uint32_t seed) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode), seed_(seed) {
   if (gas_threads > 1) team_ = std::make_unique<Team>();
@@ -80,7 +81,7 @@ void Live::build(int level) {
   plate_ = 0; cut_ = 0; hiss_rng_ = 0x9e3779b97f4a7c15u + seed_;
   std::fill(&far_[0][0], &far_[0][0] + 2 * kFar, 0.0); far_i_ = 0;
   q_out_[0] = q_out_[1] = q_in_ = hp_x_ = hp_y_ = lp1_ = lp2_ = 0; turned_ = work_ = 0;
-  idle_i_ = 0.8e-5 * spec_.displacement_m3() * 1e3;  // m2, near what idling takes
+  idle_i_ = 0.4 * idle_unit();  // m2, near what idling takes
   ahead_.assign(kAhead, 0.f); ahead_i_ = 0; limit_gain_ = 1;
   p_map_ = 0; hold_ = 0; rate_ = 0; last_rpm_ = 1.3 * spec_.idle_rpm;
   for (auto& v : shot_) v.assign(size_t(spec_.cylinders), {});
@@ -155,7 +156,7 @@ void Live::control(double dt) {
   rate_ += dt / 0.06 * ((r - last_rpm_) / dt - rate_); last_rpm_ = r;
   double spark_trim = 0;
   if (hold <= 0 && plate_ < 0.02) {
-    const double idle = spec_.idle_rpm, err = (idle - r) / idle, soon = (idle - (r + 0.25 * rate_)) / idle, unit = 2e-5 * spec_.displacement_m3() * 1e3;
+    const double idle = spec_.idle_rpm, err = (idle - r) / idle, soon = (idle - (r + 0.25 * rate_)) / idle, unit = idle_unit();
     const bool near = r < 1.3 * idle || (std::fabs(rate_) < 0.6 * idle && r < 4 * idle);  // settled, or hanging too high
     if (near) idle_i_ = std::clamp(idle_i_ + unit * 0.35 * std::clamp(err, -0.6, 0.3) * dt, 0.1 * unit, 4 * unit);
     e.idle_air = std::clamp(idle_i_ + unit * 0.8 * std::clamp(soon, -0.4, 1.5), 0.0, 6 * unit);
@@ -167,7 +168,7 @@ void Live::control(double dt) {
   limiting.store(cut_ != 0, std::memory_order_relaxed);
   // the map reads the manifold pressure as an engine computer does, averaged over 50 ms. Its ripple, read at whatever
   // moment this runs, would shake the spark at frequencies that have nothing to do with the engine.
-  p_map_ += (p_map_ <= 0 ? 1.0 : dt / 0.05) * (e.plenum_pressure() - p_map_);
+  p_map_ += (p_map_ <= 0 ? 1.0 : dt / 0.05) * (e.manifold_pressure() - p_map_);
   const double g = std::clamp(spark_guess(r, p_map_) + spark_offset_.load(std::memory_order_relaxed) + spark_trim, -10.0, 55.0);
   e.spark_deg = g;
   spark_deg.store(g, std::memory_order_relaxed);
@@ -216,7 +217,7 @@ void Live::generate(float* out, int n) {
   static const int late2 = int((r2 - kTail_m) / kSound_m_s * kRate), late_in = int((kIntake_m - kTail_m) / kSound_m_s * kRate);
   double peak = 0;
   for (int i = 0; i < n; i++) {
-    if (i % 24 == 0) control(24 * dt);
+    if (due_-- == 0) { control(24 * dt); due_ = 23; }  // every 24 samples, however the caller cuts its blocks
     const int closed_before = e_->closings();
     double qo[2], qi;
     step_sample(qo, qi);
@@ -248,7 +249,7 @@ void Live::generate(float* out, int n) {
   }
   rpm.store(e_->crank_rpm(), std::memory_order_relaxed);
   plate.store(plate_, std::memory_order_relaxed);
-  manifold_Pa.store(e_->plenum_pressure(), std::memory_order_relaxed);
+  manifold_Pa.store(e_->manifold_pressure(), std::memory_order_relaxed);
   seconds.store(seconds.load(std::memory_order_relaxed) + n * dt, std::memory_order_relaxed);
   peak_out.store(std::max(peak, 0.995 * peak_out.load(std::memory_order_relaxed)), std::memory_order_relaxed);
   draw();

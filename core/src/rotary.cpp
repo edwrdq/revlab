@@ -129,24 +129,28 @@ void RotorChamber::ignite(Flame& f, double a, double V, double v_u, double unbur
   f.lit[first] = true; f.from[first] = kernel;
   (void)V; (void)v_u;
 }
-void RotorChamber::places(const Flame& f, const At& r, double V, double v_u, double V_e, double s[4]) const {
+void RotorChamber::places(const Flame& f, const At& r, double V, double V_e, double second, double s[4]) const {
   const double rest = f.left[0] + f.left[1] + f.left[2], room = std::max(V - V_e, 0.0), per = rest > 0 ? room / rest / V : 0;  // share of volume per kg
-  (void)v_u;
-  const double x0 = f.left[0] * per, x3 = 1 - f.left[2] * per, held = f.from[0] + f.from[1], burned = V_e / V;
+  const double x0 = f.left[0] * per, x3 = 1 - f.left[2] * per, burned = V_e / V;
   s[0] = find(r, x0); s[3] = find(r, x3);
-  if (f.lit[0] && f.lit[1]) { const double x1 = x0 + burned * (held > 0 ? f.from[1] / held : 0); s[1] = find(r, x1); s[2] = find(r, x1 + f.left[1] * per); }
+  if (f.lit[0] && f.lit[1]) { const double x1 = x0 + burned * second; s[1] = find(r, x1); s[2] = find(r, x1 + f.left[1] * per); }
   else s[1] = s[2] = s[0];
 }
-double RotorChamber::front_place(const Flame& f, int k, double V, double a, double v_u) const { double s[4]; places(f, at(a), V, v_u, V - (f.left[0] + f.left[1] + f.left[2]) * v_u, s); return s[k]; }
-double RotorChamber::front(Flame& f, double V_e, double V, double a, double v_u) const {
+double RotorChamber::front_place(const Flame& f, int k, double V, double a, double v_u) const { double s[4]; places(f, at(a), V, V - (f.left[0] + f.left[1] + f.left[2]) * v_u, second(f), s); return s[k]; }
+double RotorChamber::front(Flame& f, double V_e, double V, double a, double v_u, double grown) const {
   const At r = at(a);
   double s[4];
-  places(f, r, V, v_u, V_e, s);
-  const double held = f.from[0] + f.from[1];
-  // A young flame is half a ball on the housing wall, then a disc between the walls, and only then two fronts across the slot
+  const double part = second(f), own[2] = {V_e * (1 - part), V_e * part}, held = f.from[0] + f.from[1];
+  const double sum = f.front[0] + f.front[1] + f.front[2] + f.front[3];
+  // How far a flame gets in this step, times how much room its gas takes over what it took when fresh
+  const double run = grown > 0 && sum > 0 && held > 0 ? 2 * grown / sum * std::max(V_e / (held * v_u), 1.0) : 0;
+  places(f, r, V, V_e + grown, part, s);
+  // A young flame is half a ball on the housing wall, then a disc between the walls, and only then two fronts across the slot.
+  // One just lit doubles its size in a live step. The radius of a ball or disc grows evenly, so its mean area is known exactly.
   auto young = [&](int plug, double h) {
-    const double v = V_e * (held > 0 ? f.from[plug] / held : 1), ball = 2 * kPi * std::pow(1.5 * v / kPi, 2.0 / 3), disc = 2 * std::sqrt(kPi * h * v);
-    return 0.5 * (v < 2 * kPi / 3 * h * h * h ? ball : std::min(ball, disc));  // one half goes each way
+    const double v = std::max(own[plug], 1e-12), ball = 2 * kPi * std::pow(1.5 * v / kPi, 2.0 / 3), disc = 2 * std::sqrt(kPi * h * v), q = ball * run / (3 * v);
+    const double ball_mean = ball * (1 + q + q * q / 3), disc_mean = disc * (1 + disc * run / (4 * v));
+    return 0.5 * (v < 2 * kPi / 3 * h * h * h ? ball_mean : std::min(ball_mean, disc_mean));  // one half goes each way
   };
   for (double& x : f.front) x = 0;
   auto across = [&](double at_s) { return area_of(r, at_s, g_.b_m); };
@@ -155,6 +159,11 @@ double RotorChamber::front(Flame& f, double V_e, double V, double a, double v_u)
   if (f.left[0] > 0) f.front[0] = std::min(full0, young(low, full0 / g_.b_m));
   if (f.left[2] > 0) f.front[3] = std::min(full3, young(high, full3 / g_.b_m));
   if (f.left[1] > 0) { const double a1 = across(s[1]), a2 = across(s[2]); f.front[1] = std::min(a1, young(1, a1 / g_.b_m)); f.front[2] = std::min(a2, young(0, a2 / g_.b_m)); }
+  if (grown > 0 && sum > 0) {  // no front takes more in this step than is left before it: two flames meet somewhere within a step
+    const double most = v_u * sum / (2 * grown), mid = f.front[1] + f.front[2];  // m2 per kg
+    f.front[0] = std::min(f.front[0], f.left[0] * most); f.front[3] = std::min(f.front[3], f.left[2] * most);
+    if (mid > f.left[1] * most) { const double q = f.left[1] * most / mid; f.front[1] *= q; f.front[2] *= q; }
+  }
   return f.front[0] + f.front[1] + f.front[2] + f.front[3];
 }
 void RotorChamber::advance(Flame& f, double gained, double unreached, double V, double a, double v_u) const {
@@ -182,7 +191,7 @@ void RotorChamber::burned_walls(const Flame& f, double V_b, double V, double a, 
   const At r = at(a);
   const double rest = f.left[0] + f.left[1] + f.left[2];
   double s[4];
-  places(f, r, V, 0, rest > 0 ? std::min(V_b, V) : V, s);
+  places(f, r, V, rest > 0 ? std::min(V_b, V) : V, second(f), s);
   auto upto = [&](int k, double x) { const int j = std::min(int(x), kS - 1); const double lo = mix(r.a->wall[k][j], r.b->wall[k][j], r.w), hi = mix(r.a->wall[k][j + 1], r.b->wall[k][j + 1], r.w); return lo + (x - j) * (hi - lo); };
   for (int k = 0; k < 3; k++) wall[k] = std::max(0.0, upto(k, s[3]) - upto(k, s[2]) + upto(k, s[1]) - upto(k, s[0]));
 }
@@ -191,8 +200,10 @@ void RotorChamber::burned_walls(const Flame& f, double V_b, double V, double a, 
 // Flow coefficient of a port with a sharp far edge. Heywood ch. 6.6 gives 0.6 to 0.8 for ports. Estimate, written before any run.
 static constexpr double kPortFlow = 0.72;
 RotorPorts::RotorPorts(const RotorGeometry& g, const EngineSpec& s) {
-  auto shape = [&](const RotorPort& p) { auto t = p.peripheral ? peripheral(p.open_deg, p.close_deg) : side(g, p.open_deg, p.close_deg); for (double& v : t) v *= p.area_cm2 * 1e-4 * kPortFlow; return t; };
-  for (auto& p : s.intake_ports) { stage_.push_back(shape(p)); from_rpm_.push_back(p.from_rpm); close_deg_.push_back(p.close_deg); }
+  auto shape = [&](const RotorPort& p) { auto t = p.peripheral ? peripheral(p.open_deg, p.close_deg) : side(g, p.open_deg, p.close_deg); for (double& v : t) v *= p.area_cm2 * 1e-4 * kPortFlow;
+    if (p.bridge_cm2 > 0) { const auto b = side(g, p.bridge_open_deg, p.bridge_close_deg); for (size_t i = 0; i < t.size(); i++) t[i] += b[i] * p.bridge_cm2 * 1e-4 * kPortFlow; }
+    return t; };
+  for (auto& p : s.intake_ports) { stage_.push_back(shape(p)); from_rpm_.push_back(p.from_rpm); close_deg_.push_back(std::max(p.close_deg, p.bridge_close_deg)); }
   ex_ = shape(s.exhaust_port);
   opens_ = s.exhaust_port.open_deg * kDeg;
   full_ex_ = *std::max_element(ex_.begin(), ex_.end());

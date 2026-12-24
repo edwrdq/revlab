@@ -100,7 +100,7 @@ TEST(7, "Aliasing") {
 }
 
 TEST(7, "No two cycles alike") {
-  for (const std::string id : {"v12", "v8"}) {
+  for (const std::string id : {"v12", "v8", "renesis_hp", "rotor4"}) {
     const EngineSpec s = preset(id);
     Live e(s, tables(), Live::Spark::Inline, 0, 1, 1);
     e.throttle = 1; e.hold_rpm = s.redline_rpm;
@@ -124,9 +124,10 @@ TEST(7, "No two cycles alike") {
 }
 
 TEST(7, "Throttle to sound, new limit") {
+  for (const std::string id : {"v12", "renesis_hp", "rotor4"}) {
   double worst = 0;
   for (int trial = 0; trial < 4; trial++) {
-    Live a(preset("v12"), tables(), Live::Spark::Inline, 0, 1, 1), b(preset("v12"), tables(), Live::Spark::Inline, 0, 1, 1);
+    Live a(preset(id), tables(), Live::Spark::Inline, 0, 1, 1), b(preset(id), tables(), Live::Spark::Inline, 0, 1, 1);
     std::vector<float> x(size_t(Live::kRate * 3 + trial * 1700)), y(x);
     a.generate(x.data(), int(x.size())); b.generate(y.data(), int(y.size()));
     double idle = 0;
@@ -138,13 +139,15 @@ TEST(7, "Throttle to sound, new limit") {
     while (i < x.size() && std::fabs(x[i] - y[i]) < 0.25 * idle) i++;
     worst = std::max(worst, 1e3 * double(i) / Live::kRate);
   }
-  const double ring = 1e3 * (AudioOut().ring_target.load() + AudioOut::kBlock) / AudioOut::kRate, device = 1e3 * 2 * 240 / AudioOut::kRate;
-  note("V12: engine %.1f ms (slowest of 4), ring %.1f ms, device %.1f ms", worst, ring, device);
-  check_max("V12: throttle to sound", worst + ring + device, 50, " ms");
+  const double ring = 1e3 * (AudioOut().ring_target.load() + AudioOut::kBlock) / AudioOut::kRate, device = 1e3 * 2 * AudioOut().device_period / AudioOut::kRate;
+  note("%s: engine %.1f ms (slowest of 4), ring %.1f ms, device %.1f ms", id.c_str(), worst, ring, device);
+  check_max((id == "v12" ? "V12" : id) + ": throttle to sound", worst + ring + device, 50, " ms");
+  }
 }
 
 TEST(7, "V12 at redline, time and memory") {
-  const EngineSpec s = preset("v12");
+  for (const std::string id : {"v12", "rotor4"}) {
+  const EngineSpec s = preset(id);
   Live e(s, tables(), Live::Spark::Thread, -1, 1, 1);  // chooses its grid as the app does
   e.throttle = 1; e.hold_rpm = s.redline_rpm;
   std::vector<float> b(96);
@@ -157,30 +160,34 @@ TEST(7, "V12 at redline, time and memory") {
   const long used = heap_uses - own;
   const double share = std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count() / (5000 * 96.0 / Live::kRate);
   (void)before;
-  note("grid %d, %d cells, %d threads, 10 s of sound", e.coarseness(), e.cells(), e.threads());
-  check_max("V12 at redline: share of real time", 100 * share, 60, "%");
-  check_max("uses of the heap on the sound thread in 10 s", double(used), 0);
+  note("%s: grid %d, %d cells, %d threads, 10 s of sound", id.c_str(), e.coarseness(), e.cells(), e.threads());
+  check_max((id == "v12" ? "V12" : id) + " at redline: share of real time", 100 * share, 60, "%");
+  check_max((id == "v12" ? "" : id + ": ") + std::string("uses of the heap on the sound thread in 10 s"), double(used), 0);
+  }
 }
 
 TEST(7, "Coarser grid without a gap") {
-  const EngineSpec s = preset("v12");
+  for (const std::string id : {"v12", "rotor4"}) {
+  const EngineSpec s = preset(id);
+  const std::string who = id == "v12" ? "" : id + ": ";
   Live e(s, tables(), Live::Spark::Off, 0, 1, 0);
   e.throttle = 1; e.hold_rpm = 5000;
   std::vector<float> x(96000);
   e.generate(x.data(), 96000);
-  const double before = check_sound(x, 0).rms;
   x.resize(24000); e.generate(x.data(), 24000);
-  check_true("a coarser grid is made ready", e.coarsen());
+  const double before = check_sound(x, 0).rms;  // the half second before the change; the first two include the jump from idle
+  check_true(who + "a coarser grid is made ready", e.coarsen());
   std::vector<float> y(24000); e.generate(y.data(), 24000);
-  check_true("and taken at the next block", e.coarseness() == 1);
+  check_true(who + "and taken at the next block", e.coarseness() == 1);
   x.insert(x.end(), y.begin(), y.end());
   double step = 0, usual = 0, peak = 0, quiet = 1e9;
   for (size_t i = 1; i < x.size(); i++) { const double d = std::fabs(x[i] - x[i - 1]); if (i > 23990 && i < 24200) step = std::max(step, d); else usual = std::max(usual, d); }
   for (float v : x) peak = std::max(peak, double(std::fabs(v)));
   for (size_t i = 22000; i + 480 < 28000; i += 48) { double q = 0; for (size_t j = i; j < i + 480; j++) q = std::max(q, double(std::fabs(x[j]))); quiet = std::min(quiet, q); }
-  check_max("largest step between samples at the change over the largest elsewhere", step / usual, 1.1);
-  check_min("quietest 10 ms around it, over the peak: no silence", quiet / peak, 0.2);
-  check_range("loudness after over before", check_sound(y, 0).rms / before, 0.8, 1.25);
+  check_max(who + "largest step between samples at the change over the largest elsewhere", step / usual, 1.1);
+  check_min(who + "quietest 10 ms around it, over the peak: no silence", quiet / peak, 0.2);
+  check_range(who + "loudness after over before", check_sound(y, 0).rms / before, 0.8, 1.25);
+  }
 }
 
 // A standing wave in a closed pipe dies away through the walls. Kirchhoff: alpha = sqrt(w nu / 2) (1 + (g - 1) / sqrt(Pr)) / (r c).

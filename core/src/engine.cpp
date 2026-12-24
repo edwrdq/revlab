@@ -188,6 +188,7 @@ void Engine::build(const Grid& g) {
   net_.finish(cuts);
   task_.resize(size_t(s_.cylinders));
   pipe_heat_.assign(net_.pipes.size(), 0); pipe_Tg_.assign(net_.pipes.size(), 0);
+  glide_goal_.assign(net_.pipes.size(), 0); glide_rate_.assign(net_.pipes.size(), 0);
 }
 
 double Engine::local_angle(int i) const {
@@ -231,7 +232,7 @@ double Engine::inlet_volume_flow() const { return -net_.pipes[size_t(duct_)].end
 double Engine::outlet_volume_flow(int k) const { return net_.pipes[size_t(tail_[size_t(k)])].end[1].vdot; }
 void Engine::take_state(const Engine& o) {
   omega = o.omega; throttle = o.throttle; idle_air = o.idle_air; fuel_on = o.fuel_on; spark_on = o.spark_on; spark_mode = o.spark_mode; spark_deg = o.spark_deg; spark_offset_deg = o.spark_offset_deg;
-  net_.take_state(o.net_); mouth_ = o.mouth_;
+  net_.take_state(o.net_); mouth_ = o.mouth_; glide_goal_ = o.glide_goal_; glide_rate_ = o.glide_rate_;
   for (size_t i = 0; i < vol_.size(); i++) vol_[i] = o.vol_[i];
   for (size_t i = 0; i < cyl_.size(); i++) { cyl_[i] = o.cyl_[i]; own_[i] = o.own_[i]; seal_wear[i] = o.seal_wear[i]; cres_[i] = o.cres_[i]; walls_[i] = o.walls_[i]; now_[i] = o.now_[i]; last_[i] = o.last_[i]; ivc_[i] = o.ivc_[i]; spark_[i] = o.spark_[i]; spark_follow_[i] = o.spark_follow_[i]; open_in_[i] = o.open_in_[i]; open_ex_[i] = o.open_ex_[i]; p_exh_work_[i] = o.p_exh_work_[i]; }
   ports_->take_state(*o.ports_); evo_ = o.evo_; cam_rpm_ = o.cam_rpm_; theta_ = o.theta_; torque_ = o.torque_; T_exh_ = o.T_exh_; p_plen_ = o.p_plen_; p_col_ = o.p_col_; knock_level_ = o.knock_level_; fmep_ = o.fmep_;
@@ -435,9 +436,18 @@ void Engine::stir_mouth(Reservoir& r, double radius_m) {
   r.clear();
 }
 
+// Butterfly plate: open area grows as 1 - cos(angle), 3 to 88 degrees
+double Engine::plate_share() const {
+  const double ang = (3 + 85 * std::clamp(throttle, 0.0, 1.0)) * rl::kDeg, ref = std::cos(3 * rl::kDeg);
+  return std::clamp(1 - std::cos(ang) / ref + 0.0002, 0.0, 1.0);
+}
 void Engine::step(double dt) {
   const double dth = omega * dt, rpm = crank_rpm(), cycle = chamber_->cycle();
   if (std::fabs(rpm - cam_rpm_) > 20) set_ports();
+  if (s_.runner_throttles) for (int r : runner_) {
+    PipeNet::Pipe& q = net_.pipes[size_t(r)];
+    q.end[0].area_eff = 0.88 * net_.area(r, 0) * plate_share() + idle_air / double(runner_.size());
+  }
   auto part = [&](int g) { step_group(g, dt); };
   if (team && group_.size() > 1) team->run(part); else for (int g = 0; g < int(group_.size()); g++) part(g);
   // ---- what the groups share ----
@@ -445,9 +455,7 @@ void Engine::step(double dt) {
   Volume& tv = vol_[size_t(throttle_vol_)];
   Volume& pl = vol_[size_t(plenum_)];
   const double At = kPi / 4 * s_.throttle_mm * s_.throttle_mm * 1e-6;
-  // butterfly plate: open area grows as 1 - cos(angle), 3 to 88 degrees
-  const double ang = (3 + 85 * std::clamp(throttle, 0.0, 1.0)) * rl::kDeg, ref = std::cos(3 * rl::kDeg);
-  const double plate = 0.88 * At * std::clamp(1 - std::cos(ang) / ref + 0.0002, 0.0, 1.0) + idle_air;
+  const double plate = s_.runner_throttles ? 0.88 * At : 0.88 * At * plate_share() + idle_air;
   if (!live_) orifice(tv.res, pl.res, plate, dt, tv.head);  // the duct runs straight into the throttle body
   else {
     // Flow follows the square root of the pressure difference, which is infinitely steep at zero: with the plate wide open
@@ -485,6 +493,7 @@ void Engine::step(double dt) {
     if (c.two_zone && c.T_b > 1500) now_[i].NO_ppm = 1e6 * c.nNO / (c.p * c.V / (kR * c.T));
     if (a1 >= cycle) end_of_cycle(int(i));
   }
+  if (live_) glide_pipe(dt);
   theta_ += dth;
   if (theta_ >= cycle) {
     theta_ -= cycle;
@@ -515,6 +524,13 @@ void Engine::end_of_cycle(int i) {
 
 // Exhaust pipe walls settle where the gas gives as much heat as the outside takes: free convection in moving air
 // (30 W/m2K) and radiation from oxidised steel (emissivity 0.8).
+// Live: metal has no steps in its temperature. All pipes changing at once would be a kink in the sound, heard as a click
+// when the throttle shuts. So each glides to its next temperature during the cycle, one pipe per step in turn.
+void Engine::glide_pipe(double dt) {
+  const size_t n = net_.pipes.size(), k = glide_at_ = (glide_at_ + 1) % n;
+  const double r = glide_rate_[k], T = net_.pipes[k].wall_K, go = glide_goal_[k];
+  if (r != 0) { const double to = T + r * dt * double(n); const bool there = r > 0 ? to >= go : to <= go; net_.set_wall(int(k), there ? go : to); if (there) glide_rate_[k] = 0; }
+}
 void Engine::warm_pipes() {
   for (size_t k = 0; k < net_.pipes.size(); k++) {
     auto& p = net_.pipes[k];
@@ -527,7 +543,8 @@ void Engine::warm_pipes() {
     const double hin = std::clamp(q / std::max(Tg - p.wall_K, 20.0), 5.0, 5000.0);
     double lo = amb_.T_K, hi = std::max(Tg, lo + 1);
     for (int i = 0; i < 40; i++) { const double T = 0.5 * (lo + hi); if (hin * (Tg - T) > 30 * (T - amb_.T_K) + 0.8 * 5.67e-8 * (std::pow(T, 4) - std::pow(amb_.T_K, 4))) lo = T; else hi = T; }
-    net_.set_wall(int(k), p.wall_K + 0.3 * (lo - p.wall_K));
+    const double next = p.wall_K + 0.3 * (lo - p.wall_K);
+    if (live_) { glide_goal_[k] = next; glide_rate_[k] = (next - p.wall_K) / t_cycle_; } else net_.set_wall(int(k), next);
   }
 }
 

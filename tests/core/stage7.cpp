@@ -126,7 +126,7 @@ TEST(7, "Throttle to sound") {
     while (i < x.size() && std::fabs(x[i] - y[i]) < 0.25 * idle) i++;
     worst = std::max(worst, 1e3 * double(i) / Live::kRate);
   }
-  const double ring = 1e3 * (AudioOut().ring_target.load() + AudioOut::kBlock) / AudioOut::kRate, device = 1e3 * 2 * 240 / AudioOut::kRate;
+  const double ring = 1e3 * (AudioOut().ring_target.load() + AudioOut::kBlock) / AudioOut::kRate, device = 1e3 * 2 * AudioOut().device_period / AudioOut::kRate;
   note("engine %.1f ms (slowest of 4), ring %.1f ms, device %.1f ms", worst, ring, device);
   check_max("throttle to sound", worst + ring + device, 60, " ms");
 }

@@ -36,8 +36,10 @@ class WorkingChamber {
     double spark = 0;              // rad
     double front[4] = {0, 0, 0, 0};// m2 of each front, trailing to leading
   };
+  virtual double next_spark(const Flame&) const { return 1e9; }  // rad, where a second plug fires
   virtual void ignite(Flame&, double th, double V, double v_u, double unburned_kg, double kernel_kg) const { (void)th; (void)V; (void)v_u; (void)unburned_kg; (void)kernel_kg; }
-  virtual double front(Flame& f, double V_e, double V, double pos, double v_u) const = 0;  // m2, for a flame that holds V_e
+  // m2, for a flame that holds V_e and has grown by `grown` since f.front was worked out
+  virtual double front(Flame& f, double V_e, double V, double pos, double v_u, double grown = 0) const = 0;
   virtual void advance(Flame& f, double gained_kg, double unreached_kg, double V, double th, double v_u) const { (void)f; (void)gained_kg; (void)unreached_kg; (void)V; (void)th; (void)v_u; }
   virtual void burned_walls(const Flame& f, double V_b, double V, double pos, double wall[3]) const = 0;  // m2 behind the flame
   virtual double wall(int k, double pos) const = 0;        // m2, all of it

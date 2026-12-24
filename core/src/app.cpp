@@ -138,7 +138,7 @@ Json App::state() {
   r.set("audio", a).set("frames_drawn", double(frames_drawn_));
   if (live_) {
     Json e = Json::object();
-    e.set("id", engine_id_).set("name", spec_.name).set("rpm", live_->rpm.load()).set("torque_Nm", live_->torque_Nm.load()).set("throttle", live_->plate.load())
+    e.set("id", engine_id_).set("name", spec_.name).set("cycle_deg", spec_.cycle_deg()).set("rpm", live_->rpm.load()).set("torque_Nm", live_->torque_Nm.load()).set("throttle", live_->plate.load())
      .set("manifold_bar", live_->manifold_Pa.load() / 1e5).set("spark_deg", live_->spark_deg.load()).set("redline_rpm", spec_.redline_rpm).set("limit_rpm", spec_.limit_rpm)
      .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("threads", live_->threads()).set("load", load_).set("note", note_);
     r.set("engine", e);

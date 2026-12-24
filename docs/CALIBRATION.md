@@ -153,6 +153,17 @@ Both Renesis versions use the same ones. Only ports, port areas, exhaust opening
 | Second port, Standard Power | 3,500 rpm | As High Power. [3] gives none for it |
 | Mixture, fuel | 12.8:1, 95 RON | As the piston engines |
 
+### Other rotary presets (R4)
+
+I found no published port areas or timings for bridge or peripheral intakes, so these are **estimates**. No target is set for these engines, and nothing was fitted to them.
+
+| Preset | Ports | Other |
+|---|---|---|
+| 1 rotor | Renesis Standard Power's | redline 8,000 rpm |
+| 2 rotors, bridge | 13B-REW side ports, plus a bridge of 3.5 cm² per secondary port, open from 90 degrees before top centre to 20 after bottom | peripheral exhaust 9.5 cm², idle 1,200, redline 9,000 rpm |
+| 2 rotors, peripheral; 4 rotors | intake 16 cm², 86 before top to 75 after bottom; exhaust 13 cm², 73 before bottom to 65 after top | a butterfly per runner, idle 1,500, redline 9,000 rpm |
+| 3 rotors | 13B-REW side ports and peripheral exhaust | 9.4:1, redline 8,000 rpm |
+
 ### Constants that may be fitted, and their ranges
 
 One set for all rotaries, fitted to the High Power engine only. The six piston constants stay frozen.
@@ -201,5 +212,6 @@ Every run for power or torque, in order.
 
 1. Commit ddfc198, constants as frozen: **197.0 hp at 8000 rpm, 142.9 lb-ft at 6000 rpm.** Targets 197 hp at 7200 and 164 lb-ft at 5000. Every check passes. Torque is 13% low, close to its limit of 15%, and both peaks come 800 to 1,000 rpm late.
 2. Same commit, power only, 7750 to 9000 rpm: is 8000 a true peak or only the end of the test's sweep? It is one: 196.4, 197.0, 196.4, 193.4, 188.6, 181.9 hp.
+3. The R3 test again after stage R4's changes to the live engine: the same numbers. From here on `check.sh` runs this test each time. A run is logged here only if a number changes.
 
 That power agrees to the last digit is luck: High Power, with the same constants, is 7% low.

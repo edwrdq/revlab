@@ -58,7 +58,7 @@ class PistonChamber final : public WorkingChamber {
   double torque(double p_gauge, double th, double omega) const override { const double x1 = g_.drop_rate(th); return p_gauge * g_.area() * x1 - recip_kg_ * omega * omega * g_.drop_accel(th) * x1; }
   double position(double th) const override { return g_.drop(th); }
   double position(double V, double) const override { return (V + g_.crevice() - g_.clearance()) / g_.area(); }
-  double front(Flame&, double V_e, double V, double pos, double) const override { return shape_->at(std::cbrt(std::min(1.0, V_e / V)), pos).flame; }
+  double front(Flame&, double V_e, double V, double pos, double, double grown = 0) const override { return shape_->at(std::cbrt(std::min(1.0, (V_e + grown) / V)), pos).flame; }
   void burned_walls(const Flame&, double V_b, double V, double pos, double w[3]) const override { const auto a = shape_->at(std::cbrt(std::clamp(V_b / V, 0.0, 1.0)), pos); w[0] = a.head; w[1] = a.piston; w[2] = a.liner; }
   double wall(int k, double pos) const override { return k == 0 ? shape_->head_area() : k == 1 ? shape_->piston_area() : shape_->liner_area(pos); }
   // Head: 10 mm of aluminium and boiling-point coolant; piston: crown, rings and oil; liner: 6 mm of iron. Estimates.

@@ -232,6 +232,12 @@ void Cylinder::step(double th0, double th1, double dt, bool closed, const Inflow
     step_burning(spark, th1, dt * (1 - f), 0, c, w, rpm);
     return;
   }
+  // Steps of the live engine are set by the sound, not by the plugs. A second plug that fired only where a step ends would be up
+  // to a step late, by a different amount each cycle, and that is heard as aliasing.
+  if (live && two_zone) {
+    const double at = ch_->next_spark(flame);
+    if (at > th0 && at < th1) { const double f = (at - th0) / (th1 - th0); step_burning(th0, at, dt * f, in.open, c, w, rpm); step_burning(at, th1, dt * (1 - f), in.open, c, w, rpm); return; }
+  }
   if (two_zone) step_burning(th0, th1, dt, in.open, c, w, rpm);
   else step_single(th0, th1, dt, closed, in, c, w, rpm);
 }
@@ -303,14 +309,14 @@ void Cylinder::step_burning(double th_a, double th1, double dt, double open, con
     // it the burn starts up to a step late, by a different amount each cycle.
     if (live) {
       const double V0 = m_e * v_u * T_b / T_u;
-      const double half = V0 + 0.5 * dt * (u + SL) * ch_->front(flame, V0, V, pos, v_u);
-      m_e = std::min(M, m_e + ch_->front(flame, half, V, pos, v_u) / v_u * (u + SL) * dt);
+      const double grown = 0.5 * dt * (u + SL) * ch_->front(flame, V0, V, pos, v_u);
+      m_e = std::min(M, m_e + ch_->front(flame, V0, V, pos, v_u, grown) / v_u * (u + SL) * dt);
     }
   }
   else if (m_u > 0) {
     const double V_e = V_b + (m_e - m_b) * v_u;
     double Af = ch_->front(flame, V_e, V, pos, v_u);
-    if (live) Af = ch_->front(flame, V_e + 0.5 * dt * (u + SL) * Af, V, pos, v_u);  // at mid step
+    if (live) Af = ch_->front(flame, V_e, V, pos, v_u, 0.5 * dt * (u + SL) * Af);  // at mid step
     const double L = ch_->eddy_length(V), nu = viscosity_Pa_s(T_u) * v_u;
     const double lambda = std::min(std::sqrt(15 * nu * L / std::max(u, 1e-3)), L), tau = lambda / std::max(SL, 1e-6);
     const double held = m_e - m_b, decay = 1 - std::exp(-dt / tau);

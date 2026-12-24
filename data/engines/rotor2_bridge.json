@@ -1,0 +1,6 @@
+{ "id": "rotor2_bridge", "name": "2-rotor 1.3 L, bridge ports", "layout": "rotary", "rotors": 2, "eccentricity_mm": 15, "radius_mm": 105, "width_mm": 80, "compression": 9.4,
+  "intake_ports": [
+    { "area_cm2": 6.09, "opens_atdc": 45, "closes_abdc": 50 },
+    { "area_cm2": 9.29, "opens_atdc": 32, "closes_abdc": 50, "bridge": { "area_cm2": 3.5, "opens_atdc": -90, "closes_abdc": 20 } } ],
+  "exhaust_port": { "area_cm2": 9.5, "opens_bbdc": 75, "closes_atdc": 48, "kind": "peripheral" },
+  "split_deg": 10, "idle_rpm": 1200, "redline_rpm": 9000, "limit_rpm": 9300, "octane": 95, "afr": 12.8 }

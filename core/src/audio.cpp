@@ -102,7 +102,7 @@ bool AudioOut::start(Generator g, bool null_device) {
     impl_->ctx_ok = true;
     ma_device_config c = ma_device_config_init(ma_device_type_playback);
     c.playback.format = ma_format_f32; c.playback.channels = 1; c.sampleRate = kRate;
-    c.periodSizeInFrames = 240; c.periods = 2;  // 10 ms in all
+    c.periodSizeInFrames = ma_uint32(device_period); c.periods = 2;
     c.dataCallback = data_cb; c.pUserData = this;
     if (ma_device_init(&impl_->ctx, &c, &impl_->dev) != MA_SUCCESS) { ma_context_uninit(&impl_->ctx); impl_->ctx_ok = false; return false; }
     impl_->dev_ok = true; is_null = null;

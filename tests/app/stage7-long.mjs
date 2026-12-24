@@ -24,21 +24,23 @@ try {
   checkMin('live engine played', e.audio.played_s, 600, ' s');
   checkMax('underruns in 10 minutes, counted in the callback', e.audio.underruns, 0);
   checkMin('viewport frame rate over the 10 minutes', fps, 30, ' fps');
-  // The hardest preset at its hardest speed, for ten minutes more.
-  await app.run('await revlab.command("engine v12")');
-  await sleep(3000);
-  e = await engine();
-  await app.run('await revlab.command("throttle 1")'); await app.run('await revlab.command(args[0])', `hold ${e.redline_rpm}`);
-  await sleep(3000);
-  e = await engine();
-  const from = e.audio.played_s, lost = e.audio.underruns, loads = [];
-  while (e.audio.played_s - from < 600 && e.audio.running) { await sleep(1000); e = await engine(); loads.push(e.load); }
-  const mean = loads.reduce((a, b) => a + b, 0) / loads.length;
-  note(`${e.name}: ${(e.audio.played_s - from).toFixed(0)} s at ${e.rpm.toFixed(0)} rpm, grid ${e.coarseness}, busiest second ${(100 * Math.max(...loads)).toFixed(0)}% of real time`);
-  checkMin('V12 at redline: time played', e.audio.played_s - from, 600, ' s');
-  checkMin('V12 at redline: speed held', e.rpm, 0.99 * e.redline_rpm, ' rpm');
-  checkMax('V12 at redline: share of real time, mean of 10 minutes', 100 * mean, 60, '%');
-  checkMax('V12 at redline: underruns in 10 minutes', e.audio.underruns - lost, 0);
+  // The hardest presets at their hardest speed, for ten minutes more each.
+  for (const [id, label] of [['v12', 'V12'], ['rotor4', '4 rotors']]) {
+    await app.run('await revlab.command(args[0])', `engine ${id}`);
+    await sleep(3000);
+    e = await engine();
+    await app.run('await revlab.command("throttle 1")'); await app.run('await revlab.command(args[0])', `hold ${e.redline_rpm}`);
+    await sleep(3000);
+    e = await engine();
+    const from = e.audio.played_s, lost = e.audio.underruns, loads = [];
+    while (e.audio.played_s - from < 600 && e.audio.running) { await sleep(1000); e = await engine(); loads.push(e.load); }
+    const mean = loads.reduce((a, b) => a + b, 0) / loads.length;
+    note(`${e.name}: ${(e.audio.played_s - from).toFixed(0)} s at ${e.rpm.toFixed(0)} rpm, grid ${e.coarseness}, busiest second ${(100 * Math.max(...loads)).toFixed(0)}% of real time`);
+    checkMin(`${label} at redline: time played`, e.audio.played_s - from, 600, ' s');
+    checkMin(`${label} at redline: speed held`, e.rpm, 0.99 * e.redline_rpm, ' rpm');
+    checkMax(`${label} at redline: share of real time, mean of 10 minutes`, 100 * mean, 60, '%');
+    checkMax(`${label} at redline: underruns in 10 minutes`, e.audio.underruns - lost, 0);
+  }
 } catch (e) { checkTrue(`no error (${e.message})`, false); }
 await app.stop();
 finish();

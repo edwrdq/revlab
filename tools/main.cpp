@@ -19,9 +19,9 @@ static int usage() {
                   "  sweep <engine.json> [from to step]   full-load power and torque\n"
                   "  fingerprint [engine.json...]  solved numbers at full precision, to compare two versions of the code\n"
                   "  solve <engine.json> <rpm> [throttle]  one speed, solved until cycles repeat\n"
-                  "  wav <engine.json> <idle|rev|limiter|pull> <out.wav>   the live engine's sound\n"
+                  "  wav <engine.json> <idle|rev|slow|limiter|pull|lift> <out.wav>   the live engine's sound\n"
                   "  live <engine.json> [rpm]  speed of the live engine on this computer\n"
-                  "  listen <file.wav> [rpm]   faults in a recording; with a steady speed also aliasing\n"
+                  "  listen <file.wav> [rpm [degrees per cycle]]   faults in a recording; with a steady speed also aliasing\n"
                   "  tables [out.bin]          solve the chemistry tables again\n"
                   "  frame <out.ppm> [w h]     write a viewport image\n");
   return 2;
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
     }
     if (c == "listen" && argc > 2) {
       const auto x = rl::read_wav(argv[2]);
-      const auto q = rl::check_sound(x, argc > 3 ? atof(argv[3]) : 0);
+      const auto q = rl::check_sound(x, argc > 3 ? atof(argv[3]) : 0, 48000, argc > 4 ? atof(argv[4]) : 720);
       printf("%.1f s  peak %.3f  rms %.3f  clipped %zu  jumps %zu (worst %.0f times the usual, %.0f dB)", double(x.size()) / 48000, q.peak, q.rms, q.clipped, q.jumps, q.worst_jump, q.jump_dB);
       if (argc > 3) printf("  between harmonics %.1f dB at %.0f Hz (loudest %.0f Hz)  folded %.1f dB  cycle to cycle %.6f", q.between_dB, q.between_Hz, q.loudest_Hz, q.folded_dB, q.same_cycle);
       printf("\n");
