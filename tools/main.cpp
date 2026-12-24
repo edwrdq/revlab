@@ -4,10 +4,12 @@
 #include <cstring>
 #include <string>
 #include "app.hpp"
+#include "tables.hpp"
 
 static int usage() {
   fprintf(stderr, "usage: revlab-tool <command>\n"
                   "  calc <x>                  the self test number\n"
+                  "  tables [out.bin]          solve the chemistry tables again\n"
                   "  frame <out.ppm> [w h]     write a viewport image\n");
   return 2;
 }
@@ -16,6 +18,16 @@ int main(int argc, char** argv) {
   const std::string c = argv[1];
   try {
     if (c == "calc" && argc > 2) { printf("%.17g\n", rl::self_test_value(atof(argv[2]))); return 0; }
+    if (c == "tables") {
+      const std::string root = REVLAB_ROOT;
+      rl::Tables t;
+      t.burned.build(4);
+      const auto m = rl::Mechanism::load(root + "/data/mechanism/isooctane_sk143.yaml");
+      printf("%zu ignition points\n", t.ignition.size());
+      t.ignition.build(m, 4);
+      t.save(argc > 2 ? argv[2] : root + "/data/tables.bin");
+      return 0;
+    }
     if (c == "frame" && argc > 2) {
       const int w = argc > 4 ? atoi(argv[3]) : 720, h = argc > 4 ? atoi(argv[4]) : 540;
       rl::App app(std::string(REVLAB_ROOT) + "/data");
