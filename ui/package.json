@@ -1,0 +1,7 @@
+{
+  "name": "revlab-ui",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "tsc -p . && node -e \"const f=require('fs');for(const n of ['index.html','style.css'])f.copyFileSync(n,'dist/'+n)\"" },
+  "devDependencies": { "typescript": "^5.9.0" }
+}

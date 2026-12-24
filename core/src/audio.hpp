@@ -1,0 +1,46 @@
+// Sound output. A generator thread fills a lock-free ring, the device callback drains it.
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace rl {
+class AudioOut {
+ public:
+  using Generator = std::function<void(float*, int)>;  // mono samples, called on the generator thread
+  static constexpr int kRate = 48000;
+  static constexpr int kBlock = 96;  // samples per generator call: 2 ms
+
+  AudioOut();
+  ~AudioOut();
+  // null_device uses miniaudio's null backend, for machines with no sound hardware.
+  // Falls back to it, and says so in device_name, when no device opens.
+  bool start(Generator g, bool null_device);
+  void stop();
+  bool running() const { return running_.load(); }
+
+  std::atomic<float> volume{0.5f};
+  std::atomic<uint64_t> underruns{0}, callbacks{0}, frames_played{0}, frames_made{0};
+  std::atomic<int> ring_target{1200};  // samples kept ready: 25 ms
+  std::atomic<double> generator_busy_s{0};
+  std::string device_name, backend_name;
+  int device_period_frames = 0, device_buffer_frames = 0;
+  bool is_null = false;
+
+  void callback(float* out, uint32_t n);  // called by the device only
+
+ private:
+  void run();
+  struct Impl;
+  Impl* impl_;
+  Generator gen_;
+  std::vector<float> ring_;
+  std::atomic<uint64_t> head_{0}, tail_{0};
+  std::atomic<bool> running_{false}, primed_{false};
+  std::thread thread_;
+  float gain_ = 0;
+};
+}  // namespace rl

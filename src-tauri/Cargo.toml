@@ -1,0 +1,23 @@
+[package]
+name = "revlab"
+version = "0.1.0"
+edition = "2021"
+description = "Engine simulator: a C++ solver in a desktop window"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1"
+
+[features]
+# Always serve the built page from inside the program, never from a dev server.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+opt-level = 2
+debug = false
+strip = true
