@@ -248,6 +248,7 @@ void Cylinder::step(double th0, double th1, double dt, bool closed, const Inflow
 void Cylinder::step_single(double, double th1, double dt, bool closed, const Inflow& in, const Calibration& c, const Walls& w, double rpm) {
   const double V1 = ch_->chamber(th1), dV = V1 - V, M0 = chamber_mass();
   const double h = woschni(T, rpm, in.open >= 0 ? in.open : closed ? 0 : 1, c), pos = ch_->position(th1);
+  wall_h = h;
   const double qh = h * ch_->wall(0, pos) * (T - w.K[0]) * dt, qp = h * ch_->wall(1, pos) * (T - w.K[1]) * dt, ql = h * ch_->wall(2, pos) * (T - w.K[2]) * dt;
   const double Q = qh + qp + ql;
   for (int l = 0; l < kLumps; l++) m[l] = std::max(m[l] + in.m[l], 0.0);
@@ -333,6 +334,7 @@ void Cylinder::step_burning(double th_a, double th1, double dt, double open, con
   ch_->advance(flame, m_e - e0, M - m_e, V, th1, v_u);
   // ---- wall heat, each zone to the wall it touches ----
   const double h = woschni(T, rpm, std::max(open, 0.0), c), a0 = ch_->wall(0, pos), a1 = ch_->wall(1, pos), a2 = ch_->wall(2, pos);
+  wall_h = h;
   double behind[3];
   ch_->burned_walls(flame, V_b, V, pos, behind);
   const double wl = std::min(behind[2], a2);

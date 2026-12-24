@@ -17,7 +17,7 @@ else()
 endif()
 # The pipe loops vectorise only when the compiler may assume finite numbers. Nothing in that file tests for NaN.
 if(NOT MSVC)
-  set_source_files_properties(src/pipes.cpp PROPERTIES COMPILE_OPTIONS "-ffast-math;-ffp-contract=fast")
+  set_source_files_properties(src/pipes.cpp src/field_gas.cpp PROPERTIES COMPILE_OPTIONS "-ffast-math;-ffp-contract=fast")
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(revlab_core PUBLIC Threads::Threads ${CMAKE_DL_LIBS})

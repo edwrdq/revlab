@@ -560,6 +560,68 @@ void Engine::step(double dt) {
   }
 }
 
+Engine::Trace::Row Engine::Trace::at(double d) const {
+  d = std::fmod(d, cycle_deg); if (d < 0) d += cycle_deg;
+  const double q = d / kStep; const size_t i = std::min(size_t(q), row.size() - 2); const double w = q - double(i);
+  const Row &a = row[i], &b = row[i + 1];
+  auto mix = [&](double x, double y) { return x + w * (y - x); };
+  auto port = [&](const Port& x, const Port& y) { return Port{mix(x.area, y.area), mix(x.p0, y.p0), mix(x.T0, y.T0), mix(x.yb, y.yb), mix(x.p, y.p)}; };
+  Row r;
+  r.p = mix(a.p, b.p); r.T = mix(a.T, b.T); r.T_u = mix(a.T_u, b.T_u); r.T_b = mix(a.T_b, b.T_b); r.burned = mix(a.burned, b.burned); r.m = mix(a.m, b.m); r.m_all = mix(a.m_all, b.m_all);
+  r.flame_m_s = mix(a.flame_m_s, b.flame_m_s); r.u_prime = mix(a.u_prime, b.u_prime); r.eddy_m = mix(a.eddy_m, b.eddy_m); r.h = mix(a.h, b.h);
+  for (size_t k = 0; k < a.in.size(); k++) r.in.push_back(port(a.in[k], b.in[k]));
+  r.ex = port(a.ex, b.ex); r.flame = w < 0.5 ? a.flame : b.flame; r.v_u = w < 0.5 ? a.v_u : b.v_u;
+  return r;
+}
+Engine::Trace Engine::trace(int i) {
+  Trace t;
+  const double cycle = chamber_->cycle(); const int ports = s_.ports_per_rotor();
+  t.rpm = crank_rpm(); t.cycle_deg = cycle / rl::kDeg; t.fire_deg = chamber_->fire() / rl::kDeg; t.evo_deg = evo_ / rl::kDeg; t.wall = walls_[size_t(i)];
+  t.row.resize(size_t(t.cycle_deg / Trace::kStep + 1.5));
+  const int in0 = runner_[size_t(s_.pipe_of(i) * ports)], hd = header_[size_t(s_.pipe_of(i))];
+  auto still = [&](int p, int cell, double area) {
+    const double T = net_.temperature(p, cell), v = net_.velocity(p, cell), yf = net_.y_fuel(p, cell), yb = net_.y_burned(p, cell), P = net_.pressure(p, cell);
+    const auto x = gas_->mix(yf, yb); const double g = 1 + x.R / x.cv(T), M2 = v * v / (g * x.R * T), s = 1 + 0.5 * (g - 1) * M2;
+    return Trace::Port{area, P * std::pow(s, g / (g - 1)), T * s, yb, P};
+  };
+  auto now = [&] {
+    const Cylinder& c = cyl_[size_t(i)];
+    Trace::Row r;
+    r.p = c.p; r.T = c.two_zone ? (c.T_u * (c.chamber_mass() - c.m_b) + c.T_b * c.m_b) / c.chamber_mass() : c.T; r.T_u = c.two_zone ? c.T_u : c.T; r.T_b = c.two_zone ? c.T_b : c.T; r.burned = c.burned_fraction(); r.m = c.chamber_mass(); r.m_all = c.mass();
+    r.u_prime = c.u_prime(); r.eddy_m = chamber_->eddy_length(c.V); r.h = c.wall_h;
+    for (int k = 0; k < ports; k++) r.in.push_back(still(in0 + k, net_.pipes[size_t(in0 + k)].n - 1, s_.rotary() ? port_open_[size_t(i * ports + k)] : open_in_[size_t(i)]));
+    r.ex = still(hd, 0, open_ex_[size_t(i)]); r.flame = c.flame; r.v_u = c.m_b > 0 ? (c.V - c.V_b) / std::max(c.chamber_mass() - c.m_b, 1e-9) : c.V / std::max(c.chamber_mass(), 1e-9);
+    return r;
+  };
+  Trace::Row a = now();
+  double at = local_angle(i) / rl::kDeg, turned = 0, held = 0, mb = cyl_[size_t(i)].two_zone ? cyl_[size_t(i)].m_b : 0;
+  while (turned < cycle * (1 + 1e-9) + rl::kDeg) {
+    const double dt = std::min(net_.max_dt(0.85), 0.5 * rl::kDeg / omega);
+    const bool open = open_in_[size_t(i)] > 0;
+    step(dt); turned += dt * omega;
+    const Cylinder& c = cyl_[size_t(i)];
+    Trace::Row b = now();
+    if (open && open_in_[size_t(i)] <= 0) { t.ivc_deg = at; const double M = c.m[0] + c.m[1] + c.m[2]; t.yb_fresh = c.m[kBurned] / M; t.phi = c.m[kFuel] / std::max(c.m[kAir], 1e-12) / kStoichFuelAir; }
+    if (!std::isnan(spark_[size_t(i)])) t.spark_deg = spark_[size_t(i)] / rl::kDeg;
+    if (c.burning() && c.m_b > 0) {
+      auto f = c.flame;
+      const double pos = chamber_->position(c.V, local_angle(i)), v_u = (c.V - c.V_b) / std::max(c.chamber_mass() - c.m_b, 1e-9), A = chamber_->front(f, c.V_b, c.V, pos, v_u);
+      if (A > 1e-6 && b.burned < 0.93) held = std::max(c.m_b - mb, 0.0) / dt * v_u / A;
+      mb = c.m_b;
+    } else mb = 0;
+    b.flame_m_s = b.burned > 0 ? held : 0;  // past the last 7% its last speed holds
+    double end = at + dt * omega / rl::kDeg;
+    for (double q = std::ceil(at / Trace::kStep - 1e-9) * Trace::kStep; q <= end + 1e-9; q += Trace::kStep) {
+      const double w = std::clamp((q - at) / (end - at), 0.0, 1.0);
+      Trace two; two.cycle_deg = 2 * Trace::kStep; two.row = {a, b};
+      size_t k = size_t(std::lround(std::fmod(q, t.cycle_deg) / Trace::kStep));
+      t.row[k] = two.at(w * Trace::kStep);
+    }
+    a = b; at = std::fmod(end, t.cycle_deg);
+  }
+  t.row.back() = t.row.front();
+  return t;
+}
 void Engine::end_of_cycle(int i) {
   Cylinder& c = cyl_[size_t(i)];
   CylinderReport& q = now_[size_t(i)];

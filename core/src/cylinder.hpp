@@ -138,6 +138,7 @@ class Cylinder {
   double knock_integral = 0, knock_unburned = -1, knock_theta = 0;  // unburned fraction when the integral reached one
   double phi_cyl = 1, residual = 0;
   double spark_used = 0;
+  double wall_h = 0;              // W/m2/K, heat transfer coefficient of the last step
   double octane = 100;            // of the fuel: scales the ignition delay by (ON/100)^3.402
 
   // Gas past the seals. The gas at a corner: end 0 trailing, 1 leading, -1 fresh gas as long as there is any. What leaves goes with take(), what comes in with give().

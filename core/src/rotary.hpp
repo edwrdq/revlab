@@ -70,7 +70,7 @@ class RotorPorts final : public Openings {
   double intake_lift(double a) const override { return read(in_, a) / full_in_; }
   double exhaust_lift(double a) const override { return read(ex_, a) / full_ex_; }
   void take_state(const Openings& o) override { *this = static_cast<const RotorPorts&>(o); }
-  static std::vector<double> side(const RotorGeometry& g, double open_deg, double close_deg);        // share of full area, every degree of the cycle
+  static std::vector<double> side(const RotorGeometry& g, double open_deg, double close_deg, std::vector<Point>* where = nullptr);        // share of full area, every degree of the cycle
   static std::vector<double> peripheral(double open_deg, double close_deg);
  private:
   static double read(const std::vector<double>& t, double a);

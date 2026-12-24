@@ -228,7 +228,7 @@ std::vector<double> RotorPorts::peripheral(double open, double close) {
   for (int i = 0; i <= 1080; i++) for (int turn = -1; turn <= 1; turn++) { const double x = i + 1080 * turn - open; t[size_t(i)] += part(x) - part(x - 360); }
   return t;
 }
-std::vector<double> RotorPorts::side(const RotorGeometry& g, double open, double close) {
+std::vector<double> RotorPorts::side(const RotorGeometry& g, double open, double close, std::vector<Point>* where) {
   // Which points of the side plate does this chamber uncover, and when? Looked at every 2 degrees on a 2 mm grid; the ends of
   // each point's window are then found to a small part of a degree.
   constexpr int kFlank = 480, kPolar = 1440;
@@ -263,7 +263,7 @@ std::vector<double> RotorPorts::side(const RotorGeometry& g, double open, double
       if (now != was) { const double at = window(a - 2, a, x, y, now); if (at < open || at > close) ok = false; else if (now) w.push_back({at, close}); else if (!w.empty()) w.back().to = at; }
       was = now;
     }
-    if (ok && !w.empty()) chosen.push_back(w);
+    if (ok && !w.empty()) { chosen.push_back(w); if (where) where->push_back({x, y}); }
   }
   if (chosen.empty()) throw std::runtime_error("no place on the side plate is open to a chamber only between those angles");
   for (int i = 0; i <= 1080; i++) for (int turn = -1; turn <= 1; turn++) { const double a = i + 1080 * turn; if (a < open || a > close) continue; for (auto& c : chosen) for (auto& k : c) if (a >= k.from && a <= k.to) { t[size_t(i)] += 1; break; } }

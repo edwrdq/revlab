@@ -95,6 +95,21 @@ class Engine {
   void step(double dt);         // one time step
   double max_dt() const { return net_.max_dt(); }
   void run_cycle();             // one engine cycle at constant speed, steps as large as the pipes allow
+  // One more cycle, written down for one cylinder every half degree: what the field solver takes from Solve.
+  struct Trace {
+    static constexpr double kStep = 0.5;  // degrees
+    struct Port { double area = 0, p0 = 1e5, T0 = 300, yb = 0, p = 1e5; };  // effective m2; the gas in the pipe brought to rest, which feeds the chamber; and its pressure as it flows, which the chamber empties against
+    struct Row {
+      double p = 0, T = 0, T_u = 0, T_b = 0, burned = 0, m = 0, m_all = 0, flame_m_s = 0, u_prime = 0, eddy_m = 0, h = 0;  // flame: burned mass flow over fresh density and front
+      std::vector<Port> in; Port ex;
+      WorkingChamber::Flame flame; double v_u = 0;  // where the zone model has its fronts, and m3/kg of the fresh gas
+    };
+    double rpm = 0, cycle_deg = 720, fire_deg = 360, ivc_deg = 0, evo_deg = 0, spark_deg = 0, phi = 1, T_crevice = 430, yb_fresh = 0;
+    Walls wall;
+    std::vector<Row> row;  // [0, cycle], both ends
+    Row at(double deg) const;
+  };
+  Trace trace(int cyl);
   EngineReport report() const;  // from each cylinder's last finished cycle
 
   // ---- readouts ----
