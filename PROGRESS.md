@@ -18,6 +18,8 @@ Part 1 (stages 0 to 7) is built. Stages 0, 1, 2, 3, 4 and 7 pass. **Stages 5 and
 - Stage 5: a longer header should lower the torque peak by 100 rpm; it rises by 18.
 - Stage 6: blind F20C power is 198.2 hp, the lower limit is 204.
 
+Every other part 1 item in `BUILD_PROMPT.md` was checked against the code on 2026-12-24 and is in place. The quick suite takes 277 s, `--long` about 17 minutes.
+
 Next: the user listens. Then part 2, stage 8.
 
 ## Measured

@@ -32,4 +32,4 @@ A measured F20C cam card and manifold drawings would settle the second point.
 
 **Best explanation.** The header does what it should, but the peak belongs to the intake. In the test's engine the longer header raises mean torque from 2500 to 4500 rpm by 5.3% and lowers it from 7000 to 9000 rpm by 2.3%. The 330 mm runner puts a strong peak at 5850 rpm, and the header isn't strong enough to move it. With a 200 mm runner instead, the peak goes 5047, 3783, 3097, 2500 rpm for 400, 650, 900 and 1200 mm.
 
-The brief doesn't name an engine for this test. I chose a plain 86 × 86 mm inline-4 before I knew the result. The K20A2 or a short runner would make the test pass, but picking the engine by the result would be bending the test, so it stays. **If you'd rather have the K20A2 as the test engine, that is your call to make.**
+**Decision: the test keeps its engine and stays failing.** The brief doesn't name one. I chose a plain 86 × 86 mm inline-4 before I knew the result. The K20A2, or the same engine with a short runner, would pass, but choosing the engine by the result would be bending the test. Nothing is left open here.
