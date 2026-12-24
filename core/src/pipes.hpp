@@ -7,6 +7,7 @@
 #include "gas.hpp"
 
 namespace rl {
+class Team;
 inline constexpr double kPiPipe = 3.14159265358979323846;
 // Isentropic nozzle mass flow over area times p0 / sqrt(R T0). The subsonic branch is the ellipse of ISO 6358,
 // corrected at small pressure drops. It stays within 0.2% of the exact expression and needs no powers.
@@ -61,7 +62,8 @@ class PipeNet {
  public:
   // null: closed. area_eff holds for both directions; cd_in is a discharge coefficient for flow that enters the
   // pipe here, see entry_cd. mdot outward, kg/s
-  struct End { Reservoir* res = nullptr; double area_eff = 0; double last_s = 0; double mdot = 0; double cd_in = 1; double ram = 0; double thrust = 0; double slope = 0; };  // ram: Pa above the reservoir, see collector_ram; thrust: rho u^2 inward, Pa
+  struct Got { double dm = 0, dmf = 0, dmb = 0, dH = 0, out = 0, jet = 0, push = 0; };  // for the reservoir, this step
+  struct End { Reservoir* res = nullptr; double area_eff = 0; double last_s = 0; double mdot = 0; double cd_in = 1; double ram = 0; double thrust = 0; double slope = 0; Got got = {}; };  // ram: Pa above the reservoir, see collector_ram; thrust: rho u^2 inward, Pa
   struct Pipe { int first = 0, n = 0; double dx = 0; End end[2]; double wall_K = 300, heat_W = 0; PipeSpec spec; };
   std::vector<Pipe> pipes;
 
@@ -74,7 +76,9 @@ class PipeNet {
 
   // Largest stable step at the given Courant number, from the state after the last step.
   double max_dt(double cfl = 0.85) const { return cfl / speed_; }
-  void step(double dt);
+  // With a team two threads share the pipes. Pipes meet only in reservoirs, which are filled afterwards in a fixed
+  // order, and the shares are the same without a team, so the answer is the same to the last bit.
+  void step(double dt, Team* team = nullptr);
 
   double mass() const;
   double energy() const;
@@ -93,13 +97,15 @@ class PipeNet {
 
  private:
   size_t idx(int pipe, int i) const { return size_t(pipes[size_t(pipe)].first + i); }
-  void primitives();
-  void boundaries(double dt);
+  double primitives(int lo, int hi);            // cells lo to hi - 1; returns the largest (|u| + c) / dx
+  double step_pipes(size_t a, size_t b, double dt);  // pipes a to b - 1
   void end_flux(Pipe& p, int side, double dt);
   void face_state(int cell, int side, double& r, double& u, double& p, double& yf, double& yb) const;
   GasModel gas_;
   int total_ = 0;
   double speed_ = 1;
+  struct alignas(64) Share { size_t first, last; double speed; };
+  std::vector<Share> share_;                       // pipes first to last - 1 are stepped together
   using Vec = std::vector<double>;
   Vec rho_, mom_, E_, rf_, rb_;                    // conserved, per volume
   Vec u_, p_, T_, yf_, yb_, R_, g_, c_, e_, cv_, ef_, eb_;  // primitive; ef and eb: energy of fuel and burned gas less that of air

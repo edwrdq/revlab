@@ -48,14 +48,14 @@ TEST(7, "Live torque against Solve") {
   const double rpms[] = {2000, 3500, 5000, 6500, 8000};
   const EngineSpec s = preset("k20a2");
   const auto r = sweep(s, tables(), Calibration(), std::vector<double>(rpms, rpms + 5), 4);
-  for (int i = 0; i < 5; i++) {
-    Live e(s, tables(), Live::Spark::Inline, 0);
+  for (int g = 0; g < 3; g++) for (int i = 0; i < 5; i++) {
+    Live e(s, tables(), Live::Spark::Inline, g);
     hold(e, rpms[i], 2.0, 0.1);
     double sum = 0; int n = 0;
     std::vector<float> b(480);
     for (int k = 0; k < 100; k++) { e.generate(b.data(), 480); sum += e.torque_mean(); n++; }
     char w[80];
-    snprintf(w, sizeof w, "%.0f rpm: live %.1f, solve %.1f N m, difference", rpms[i], sum / n, r[size_t(i)].torque_Nm);
+    snprintf(w, sizeof w, "grid %d, %.0f rpm: live %.1f, solve %.1f N m, difference", g, rpms[i], sum / n, r[size_t(i)].torque_Nm);
     check_max(w, 100 * std::fabs(sum / n / r[size_t(i)].torque_Nm - 1), 10, "%");
   }
 }
@@ -126,9 +126,24 @@ TEST(7, "Throttle to sound") {
     while (i < x.size() && std::fabs(x[i] - y[i]) < 0.25 * idle) i++;
     worst = std::max(worst, 1e3 * double(i) / Live::kRate);
   }
-  const double ring = 1e3 * (AudioOut().ring_target.load() + AudioOut::kBlock) / AudioOut::kRate, device = 1e3 * 2 * 480 / AudioOut::kRate;
+  const double ring = 1e3 * (AudioOut().ring_target.load() + AudioOut::kBlock) / AudioOut::kRate, device = 1e3 * 2 * 240 / AudioOut::kRate;
   note("engine %.1f ms (slowest of 4), ring %.1f ms, device %.1f ms", worst, ring, device);
   check_max("throttle to sound", worst + ring + device, 60, " ms");
+}
+
+TEST(7, "Two threads, same answer") {
+  for (const char* id : {"k20a2", "v12"}) {
+    std::vector<double> flow[2];
+    for (int k = 0; k < 2; k++) {
+      Team team;
+      Engine e(preset(id), tables(), Calibration(), Live::grid_for(0));
+      e.team = k ? &team : nullptr; e.omega = 6000 * 2 * kPi / 60; e.spark_mode = Engine::SparkMode::Map; e.spark_deg = 20;
+      for (int i = 0; i < 12000; i++) { e.step(std::min(e.max_dt(), 1.0 / Live::kRate)); flow[k].push_back(e.outlet_flow(0)); }
+    }
+    char w[80];
+    snprintf(w, sizeof w, "%s: 12000 steps give the same flow to the last bit", id);
+    check_true(w, flow[0] == flow[1]);
+  }
 }
 
 TEST(7, "Speed") {
@@ -143,8 +158,9 @@ TEST(7, "Speed") {
     const int blocks = 2500;  // 5 s of sound
     for (int k = 0; k < blocks; k++) e.generate(b.data(), 96);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count() / (blocks * 96.0 / Live::kRate), cpu = (cpu_s() - c0) / (blocks * 96.0 / Live::kRate);
+    check_max(std::string(id) + ": threads, the spark search included", e.threads(), 3);
     note("%s at 8400 rpm: grid %d, %d cells, sound thread %.0f%% of real time, all threads %.0f%% of one core", s.name.c_str(), e.coarseness(), e.cells(), 100 * wall, 100 * cpu);
     if (!strcmp(id, "k20a2")) check_max("4 cylinders at 8400 rpm, all threads, share of one core", 100 * cpu, 50, "%");
-    else { check_max("V12 at 8400 rpm: time needed over time played, 2 threads", 100 * wall, 100, "%"); }
+    else { check_max("V12 at 8400 rpm: time needed over time played", 100 * wall, 100, "%"); }
   }
 }

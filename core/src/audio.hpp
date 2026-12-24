@@ -24,7 +24,7 @@ class AudioOut {
 
   std::atomic<float> volume{0.5f};
   std::atomic<uint64_t> underruns{0}, callbacks{0}, frames_played{0}, frames_made{0};
-  std::atomic<int> ring_target{1200};  // samples kept ready: 25 ms
+  std::atomic<int> ring_target{1680};  // samples kept ready: 35 ms. The device takes them 10 ms at a time, so a pause of 25 ms goes unheard
   std::atomic<double> generator_busy_s{0};
   std::string device_name, backend_name;
   int device_period_frames = 0, device_buffer_frames = 0;

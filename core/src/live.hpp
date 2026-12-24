@@ -7,6 +7,7 @@
 #include <mutex>
 #include <thread>
 #include "engine.hpp"
+#include "team.hpp"
 
 namespace rl {
 struct LiveView {  // what the window draws; a copy, so nothing waits for the solver
@@ -20,8 +21,9 @@ class Live {
   static constexpr int kRate = 48000;
   enum class Spark { Thread, Inline };  // where the spark search runs: beside the sound thread, or in it (repeatable)
 
-  // coarseness 0, 1 or 2; -1 measures this computer and takes the finest that keeps up.
-  Live(EngineSpec spec, std::shared_ptr<const Tables> tables, Spark spark, int coarseness = -1);
+  // coarseness 0, 1 or 2; -1 measures this computer and takes the finest, not finer than `from`, that keeps up. If one
+  // thread is too slow it takes a second one for the gas, so with the spark search it never uses more than three.
+  Live(EngineSpec spec, std::shared_ptr<const Tables> tables, Spark spark, int coarseness = -1, int from = 0);
   ~Live();
   Live(const Live&) = delete;
   Live& operator=(const Live&) = delete;
@@ -39,6 +41,7 @@ class Live {
   std::atomic<double> spark_busy_s{0};  // CPU time of the spark thread
   void set_speed(double rpm);       // before the first generate: go on from here instead of from idle
   int coarseness() const { return level_; }
+  int threads() const { return 1 + (team_ != nullptr) + worker_.joinable(); }
   int cells() const { return e_->cells(); }
   void view(LiveView& v);
   const Engine& engine() const { return *e_; }  // only while generate() isn't running
@@ -48,6 +51,7 @@ class Live {
 
  private:
   void build(int level);
+  double time_grid();  // share of real time one thread needs at the speed limit
   void step_sample(double flow_out[2], double& flow_in);
   void control(double dt);
   void offer_spark(int cyl);
@@ -58,6 +62,7 @@ class Live {
 
   EngineSpec spec_;
   std::shared_ptr<const Tables> tab_;
+  std::unique_ptr<Team> team_;
   std::unique_ptr<Engine> e_;
   int level_ = 0;
   Spark spark_mode_;

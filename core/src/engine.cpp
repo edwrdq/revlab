@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include "team.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -116,6 +117,7 @@ void Engine::build(const Grid& g) {
     join(tail_.back(), 0, &vol_[size_t(m2[size_t(e)])].res, square); join(tail_.back(), 1, &air_out_, square);
   }
   net_.finish();
+  task_.resize(size_t(n));
   pipe_heat_.assign(net_.pipes.size(), 0); pipe_Tg_.assign(net_.pipes.size(), 0);
 }
 
@@ -197,7 +199,7 @@ void Engine::step(double dt) {
     }
   }
   // ---- gas ----
-  net_.step(dt);
+  net_.step(dt, team);
   Volume& tv = vol_[size_t(throttle_vol_)];
   Volume& pl = vol_[size_t(plenum_)];
   const double At = kPi / 4 * s_.throttle_mm * s_.throttle_mm * 1e-6;
@@ -214,9 +216,11 @@ void Engine::step(double dt) {
   torque_ = 0;
   for (size_t i = 0; i < n; i++) {
     Cylinder& c = cyl_[i];
+    Task& t = task_[i];
     const double a0 = local_angle(int(i)), a1 = a0 + dth;
     const bool closed = lift_in_[i] <= 0 && lift_ex_[i] <= 0;
-    Inflow in;
+    Inflow& in = t.in;
+    in = Inflow();
     if (!closed) {
       Reservoir& r = cres_[i];
       in.m[kAir] = r.dm - r.dmf - r.dmb; in.m[kFuel] = r.dmf; in.m[kBurned] = r.dmb; in.H = r.dH; in.jet_J = r.jet; in.m_out = r.out;
@@ -247,9 +251,14 @@ void Engine::step(double dt) {
         q.spark_deg = (2 * kPi - spark_[i]) / rl::kDeg;
       }
     }
-    const bool was = c.two_zone;
-    const double k0 = c.cyc.knock, w0 = c.cyc.work_J;
-    c.step(a0, a1, dt, closed, in, spark_[i], cal_, walls_[i], rpm);
+    t.a0 = a0; t.closed = closed; t.was = c.two_zone; t.knock = c.cyc.knock; t.work = c.cyc.work_J;
+  }
+  auto burn = [&](int i) { const size_t k = size_t(i); const Task& t = task_[k]; cyl_[k].step(t.a0, t.a0 + dth, dt, t.closed, t.in, spark_[k], cal_, walls_[k], rpm); };
+  Team::each(team, int(n), burn);
+  for (size_t i = 0; i < n; i++) {
+    Cylinder& c = cyl_[i];
+    const double a0 = task_[i].a0, a1 = a0 + dth, k0 = task_[i].knock, w0 = task_[i].work;
+    const bool was = task_[i].was;
     if (!was && c.two_zone) firings_++;
     if (k0 < 0 && c.cyc.knock >= 0) knock_level_ = std::max(knock_level_, c.cyc.knock);
     if (a0 < kPi || a0 >= 3 * kPi) p_exh_work_[i] += c.cyc.work_J - w0;  // intake and exhaust strokes

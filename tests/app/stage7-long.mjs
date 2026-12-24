@@ -11,11 +11,12 @@ try {
   await sleep(1000);
   await app.js('revlab.view.reset()');
   const steps = [['throttle 0', 6], ['throttle 1', 4], ['throttle 0', 5], ['throttle 0.3', 5], ['pull', 14], ['throttle 0.05', 6]];
-  let top = 0, busy = 0, e = await engine();
+  let top = 0, busy = 0, gaps = 0, e = await engine();
   for (let i = 0; e.audio.played_s < 600 && e.audio.running; i++) {
     const [line, s] = steps[i % steps.length];
     await app.run('await revlab.command(args[0])', line);
-    for (let t = 0; t < s; t++) { await sleep(1000); e = await engine(); top = Math.max(top, e.rpm); busy = Math.max(busy, e.load); }
+    for (let t = 0; t < s; t++) { await sleep(1000); e = await engine(); top = Math.max(top, e.rpm); busy = Math.max(busy, e.load);
+      if (e.audio.underruns > gaps) { note(`${e.audio.underruns - gaps} underruns before ${e.audio.played_s.toFixed(0)} s, after "${line}", ${e.rpm.toFixed(0)} rpm, load ${(100 * e.load).toFixed(0)}%`); gaps = e.audio.underruns; } }
   }
   const v = await app.js('return { ...revlab.view.stats, now: performance.now() }');
   const fps = v.frames / ((v.now - v.since_ms) / 1000);

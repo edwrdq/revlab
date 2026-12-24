@@ -17,3 +17,22 @@
 - **Pent roof with a matching piston dome.** The dome is whatever leaves the clearance volume the compression ratio asks for, over a 1 mm squish gap.
 - **Gas in pipes is three lumps**: air, fuel vapour and burned gas, each with a sixth-degree energy polynomial (worst fit error 0.06%). Energies include formation, so there is no separate heat release term anywhere.
 - **Nozzle flow uses the ISO 6358 ellipse** with a small-drop correction instead of powers. It is within 0.2% of exact and several times faster.
+- **Crevices.** 0.0012 × bore³ of cold gas at chamber pressure (Heywood ch. 6.5 gives 1 to 2% of the clearance volume). They cool the gas, so the "no heat loss" motoring test in stage 3 sets them to zero; every other test includes them.
+- **Valve flow** is a curtain and a throat in series (discharge 0.68 and 0.85), blended with a fourth power. Compared with measured heads in `docs/CALIBRATION.md`.
+- **Pipe ends** join the last cell by an isentropic wave, as series good to 1% from sonic outflow to a shut valve. Outflow is searched only up to the speed of sound: past it there is a false second answer.
+- **Collectors are volumes that remember momentum.** Pipes point down the outlet at 18°, so the loss is Borda-Carnot, not a full stop. The same holds for the duct that feeds the throttle.
+- **Pipe mouths** are 0.6 radii longer in effect (Levine and Schwinger) and lose 0.5, 0.15 or 0.04 velocity heads for a square, conical or rounded entry (Idelchik).
+- **Fuel** enters by the intake valve. Half of its heat of evaporation comes from the air, half from the port wall. Estimate.
+- **Metal temperatures** follow the heat of the last cycle through fixed resistances for head, piston and liner. Exhaust pipes settle between gas, moving air and radiation.
+- **Engines made from bore, stroke and layout** get everything else from the rules in `core/src/spec.cpp`: valve sizes from the bore, pipe diameters from the valves, bank angles 60° for V6 and V12, 72° for V10, 90° otherwise.
+- **Cam slider, 0 to 100**, blends in a straight line from a mild street cam to a race cam. Intake: duration 225 to 300°, lift 0.24 to 0.36 of the valve diameter, centre 114 to 104° after top centre. Exhaust: 225 to 297°, 0.25 to 0.37, centre 116 to 106° before. Estimates.
+- **A steady point is the mean of six cycles** that agree within 0.3%, after at least 12.
+- **The live engine is the Solve engine** on a coarser grid at 48 000 steps per second, with a turning crank. It takes the finest of three grids that needs under 40% of a core. If none does, a second thread helps, and it takes the finest that then needs under 60%. If a second of sound takes more than 92% of a second it goes one grid coarser and the window says so.
+- **Two threads share pipes and cylinders, not time.** They take fixed shares from opposite ends, so the result is the same to the last bit with one or two.
+- **Live spark** is a smooth map plus a correction. A background thread runs Solve's own spark search on a copy of a cylinder at most 20 times a second.
+- **Idle** is held by an air bypass and the spark, with a look-ahead of 0.25 s. The rev limiter cuts fuel and lets it back 2% below.
+- **Throttle travel is 30 ms**, a quick stab at the pedal. At 50 ms the engine itself took up to 37 ms to change its sound by a quarter of its idle peak, and 84 ms with buffers, over the 60 ms limit; at 30 ms it takes up to 9, and 56 with buffers.
+- **Sound** is d(mass flow)/dt at each mouth over 4πr: left tailpipe 1 m away, the right one 1.2 m beside it, the intake 2.5 m away, each with its travel time. Full scale is 14 Pa. Filters: 20 Hz high pass, 9 kHz low pass. A 1 ms look-ahead limiter stands ready but doesn't touch the four test sounds. No noise is added.
+- **The window's picture is plain on purpose**: cylinders side by side with gas coloured by temperature. The real renderer is part 2.
+- **Sound threads** ask for real-time priority and stay on the fast cores of mixed processors. Without that the 10-minute test had 13 and 32 underruns: the scheduler put the thread on a slow core now and then, where 2 ms of sound took up to 9 ms.
+- **Buffers:** the device takes 10 ms at a time from a ring of 35 ms. 20 ms from 25 has the same latency but only stands a pause of about 12 ms.

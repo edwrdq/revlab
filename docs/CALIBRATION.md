@@ -80,3 +80,25 @@ The same fit was then run again on the K20A2 with the same score, and the same r
 | Valve discharge | 0.96 | 0.85 to 1.15 |
 
 The K20A2 now gives 188.5 hp at 7750 rpm and 136.5 lb-ft at 6750 rpm. As before both speeds pass by about 0.1% of power or torque.
+
+3. Commit 7d4d9f1, constants as in the table above: **198.2 hp at 8250 rpm, 141.6 lb-ft at 6250 rpm.** Power misses the lower limit of 204 by 2.8%, the rest passes. BTE 22.3 to 29.3%, exhaust 1102 K. The throttle fix gave both engines more air, and the K20A2 fit took it back as friction to hold the K20A2's peak speed.
+
+The F20C has also run live in the window tests. Only its speed and computing load were printed there, never torque or power.
+
+### Looked at after run 3
+
+- **Valve flow against measured heads.** Owners' flow bench figures at 28 inches of water (forum posts, uncertain by about 5%) against the law in `valve_area`, multiplier 1.0:
+
+| Head | Lift/diameter | Measured over law |
+|---|---|---|
+| K20A2 intake, one full table | 0.07 to 0.44 | 1.25 at the lowest lift, 1.17 to 1.18 elsewhere |
+| K20A2 intake, four other benches | 0.36 | 1.03, 1.10, 1.11, 1.12 |
+| F20C intake, two posts | 0.35 | 1.12, 1.15 |
+| B18C intake | 0.04 to 0.15 | 1.08, 1.08, 1.02, 1.01 |
+| K20A2 exhaust | 0.08, 0.17, 0.25, 0.34 | 0.62, 0.88, 1.09, 1.06 |
+
+  So the true multiplier for full lift is about 1.1, and the fit chose 0.96. With 1.05, 1.10 and 1.15, wall heat 1.5 to 1.9 and friction C 0.094 to 0.12, 27 runs of the K20A2: up to 200 hp inside its speed limits, but the peak lies at 8000 to 8500 rpm in 26 of them, and torque peaks below 5100 or above 6900 rpm in all 27. **No set of the six constants found meets the K20A2's own speed limits and the measured valve flow together.** Something else must hold the real K20A2 back above 7400 rpm.
+
+**The constants are frozen here.** See `BLOCKED.md`.
+
+Sources for the flow figures: https://www.k20a.org/threads/flowbench-data-k20a2-head.10689/, https://www.k20a.org/threads/cfm-s-on-a-k20a2-head.64689/, https://honda-tech.com/forums/all-motor-naturally-aspirated-44/worth-porting-k20a-head-1340843/, https://honda-tech.com/forums/honda-s2000-5/k20-f20-power-diff-1773304/page2/, https://www.team-integra.net/threads/is-this-enough-flow-for-my-peak-whp-goal.70816/. Read as search results, not on the pages themselves.

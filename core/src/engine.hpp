@@ -49,6 +49,7 @@ class Engine {
 
   // ---- controls ----
   double omega = 100;           // rad/s
+  Team* team = nullptr;         // shares each step between two threads; not owned
   double throttle = 1;          // 0 closed to 1 wide open
   double idle_air = 0;          // m2 of extra opening past the throttle
   bool fuel_on = true, spark_on = true;
@@ -110,6 +111,8 @@ class Engine {
   std::vector<Volume> vol_;
   Reservoir air_in_, air_out_;
   std::vector<Cylinder> cyl_;
+  struct Task { Inflow in; double a0 = 0, knock = 0, work = 0; bool closed = false, was = false; };  // one cylinder's part of a step
+  std::vector<Task> task_;
   std::vector<Reservoir> cres_;
   struct Merge { int vol, pipe; };
   std::vector<Merge> merges_;  // collectors and the pipe each points into

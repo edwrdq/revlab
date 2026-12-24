@@ -19,16 +19,17 @@ App::~App() { audio_.stop(); }
 
 Json App::start_engine(const std::string& id, bool null_device, int coarseness) {
   Json r = Json::object();
+  const bool carry = coarseness >= 0 && live_ && engine_id_ == id;  // the same engine must go on with a coarser grid
   std::shared_ptr<Live> before;
   if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) return r.set("error", "no such engine");
   try {
     if (!tables_) tables_ = std::make_shared<const Tables>(Tables::load(data_dir_ + "/tables.bin"));
     const EngineSpec s = EngineSpec::load(data_dir_ + "/engines/" + id + ".json");
     audio_.stop();
-    auto next = std::make_shared<Live>(s, tables_, Live::Spark::Thread, coarseness);
+    auto next = std::make_shared<Live>(s, tables_, Live::Spark::Thread, carry ? -1 : coarseness, carry ? coarseness : 0);
     if (coarseness < 0 || engine_id_ != id) note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
     else note_ = "Live model coarsened to keep up";
-    if (coarseness >= 0 && engine_id_ == id) before = live_;
+    if (carry) before = live_;
     live_ = next; spec_ = s; engine_id_ = id;
   } catch (const std::exception& e) { return r.set("error", std::string(e.what())); }
   load_ = load_busy_ = load_made_ = 0;
@@ -128,7 +129,7 @@ Json App::state() {
     Json e = Json::object();
     e.set("id", engine_id_).set("name", spec_.name).set("rpm", live_->rpm.load()).set("torque_Nm", live_->torque_Nm.load()).set("throttle", live_->plate.load())
      .set("manifold_bar", live_->manifold_Pa.load() / 1e5).set("spark_deg", live_->spark_deg.load()).set("redline_rpm", spec_.redline_rpm).set("limit_rpm", spec_.limit_rpm)
-     .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("load", load_).set("note", note_);
+     .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("threads", live_->threads()).set("load", load_).set("note", note_);
     r.set("engine", e);
   }
   return r;

@@ -16,6 +16,7 @@ try {
   let e = await engine();
   if (e.audio.null_device) note('no sound device opened, using the null device');
   note(`${e.name}: idle ${e.rpm.toFixed(0)} rpm, sound thread ${(100 * e.load).toFixed(0)}% of a core, device ${e.audio.device}, period ${e.audio.period_frames} frames`);
+  checkMax('device buffer, as the latency test in tests/core/stage7.cpp assumes', e.audio.period_frames, 480, ' frames');
   checkTrue('the engine idles after Start', e.audio.running && e.rpm > 400 && e.rpm < 2000);
   const idle = e.rpm;
   await app.key(' ', true); await sleep(1500);

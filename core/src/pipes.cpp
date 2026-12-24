@@ -1,4 +1,5 @@
 #include "pipes.hpp"
+#include "team.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -108,7 +109,15 @@ void PipeNet::finish() {
     const auto m = gas_.mix(0, 0);
     rho_[k] = 1; mom_[k] = 0; E_[k] = m.energy(300); T_[k] = 300; iV_[k] = 0; dx_[k] = 1; iD_[k] = 1;
   }
-  primitives();
+  speed_ = primitives(0, total_ + 1);
+  // shares of about equal work: a pipe costs its cells and two ends, and an end takes about as long as nine cells
+  double all = 0, part = 0;
+  for (const Pipe& q : pipes) all += q.n + 18;
+  share_.clear();
+  for (size_t k = 0; k < pipes.size(); k++) {
+    if (k == 0 || part >= all / 12) { share_.push_back({k, k, 0}); part = 0; }
+    share_.back().last = k + 1; part += pipes[k].n + 18;
+  }
 }
 void PipeNet::inject(int pipe, int cell, double kg, double J, double burned) {
   const size_t c = idx(pipe, cell);
@@ -124,10 +133,9 @@ double PipeNet::energy() const { double s = 0; for (auto& p : pipes) for (int i 
 
 // ---- stepping ----
 #define RESTRICT __restrict
-void PipeNet::primitives() {
+double PipeNet::primitives(int lo, int hi) {
   // Temperature follows energy by one Newton step from its last value: the change in one time step is a few kelvin,
   // so the leftover is far below a tenth of a kelvin and is taken up by the next step. Energy itself stays exact.
-  const int n = total_ + 1;
   double* RESTRICT rho = rho_.data(); double* RESTRICT mom = mom_.data(); double* RESTRICT E = E_.data();
   double* RESTRICT rf = rf_.data(); double* RESTRICT rb = rb_.data();
   double* RESTRICT u = u_.data(); double* RESTRICT p = p_.data(); double* RESTRICT T = T_.data();
@@ -141,7 +149,7 @@ void PipeNet::primitives() {
   const double Ra = gas_.R[kAir], Rf = gas_.R[kFuel] - Ra, Rb = gas_.R[kBurned] - Ra;
   double smax = 0;
 #pragma GCC ivdep
-  for (int i = 0; i < n; i++) {
+  for (int i = lo; i < hi; i++) {
     const double ir = 1 / rho[i], uu = mom[i] * ir, y1 = rf[i] * ir, y2 = rb[i] * ir;
     const double en = E[i] * ir - 0.5 * uu * uu, x = T[i] * 1e-3;
     const double pf = f0[0] + x * (f0[1] + x * (f0[2] + x * (f0[3] + x * (f0[4] + x * (f0[5] + x * f0[6])))));
@@ -158,7 +166,7 @@ void PipeNet::primitives() {
     const double s = (std::fabs(uu) + cc) / dx[i];
     smax = s > smax ? s : smax;
   }
-  speed_ = smax;
+  return smax;
 }
 
 static inline double limited(double a, double b) {  // van Leer
@@ -172,14 +180,27 @@ void PipeNet::face_state(int cell, int side, double& r, double& u, double& p, do
   r = v[0][c]; u = v[1][c]; p = v[2][c]; yf = v[3][c]; yb = v[4][c];
 }
 
-void PipeNet::step(double dt) {
+void PipeNet::step(double dt, Team* team) {
+  auto part = [&](int k) { share_[size_t(k)].speed = step_pipes(share_[size_t(k)].first, share_[size_t(k)].last, dt); };
+  Team::each(team, int(share_.size()), part);
+  speed_ = 0;
+  for (const Share& q : share_) speed_ = std::max(speed_, q.speed);
+  for (Pipe& q : pipes) for (End& e : q.end) if (e.res && e.area_eff > 0) {
+    Reservoir& r = *e.res;
+    r.dm += e.got.dm; r.dmf += e.got.dmf; r.dmb += e.got.dmb; r.dH += e.got.dH; r.out += e.got.out; r.jet += e.got.jet; r.push += e.got.push;
+  }
+}
+
+double PipeNet::step_pipes(size_t first, size_t last, double dt) {
+  if (first >= last) return 0;
+  const int lo = pipes[first].first, hi = pipes[last - 1].first + pipes[last - 1].n;
   // ghosts: a mirror at closed ends; elsewhere a copy, which makes the end slope zero
-  for (Pipe& q : pipes) for (int s = 0; s < 2; s++) {
+  for (size_t k = first; k < last; k++) for (int s = 0; s < 2; s++) {
+    const Pipe& q = pipes[k];
     const size_t in = size_t(s ? q.first + q.n - 1 : q.first), gh = size_t(s ? q.first + q.n : q.first - 1);
     for (Vec* v : {&rho_, &p_, &T_, &yf_, &yb_, &R_, &g_, &c_, &e_, &cv_, &ef_, &eb_}) (*v)[gh] = (*v)[in];
     u_[gh] = q.end[s].res && q.end[s].area_eff > 0 ? u_[in] : -u_[in];
   }
-  const int n = total_;
   {
     const double* RESTRICT rho = rho_.data(); const double* RESTRICT u = u_.data(); const double* RESTRICT p = p_.data();
     const double* RESTRICT yf = yf_.data(); const double* RESTRICT yb = yb_.data(); const double* RESTRICT c = c_.data();
@@ -187,7 +208,7 @@ void PipeNet::step(double dt) {
     double *RESTRICT l0 = l_[0].data(), *RESTRICT l1 = l_[1].data(), *RESTRICT l2 = l_[2].data(), *RESTRICT l3 = l_[3].data(), *RESTRICT l4 = l_[4].data();
     double *RESTRICT r0 = r_[0].data(), *RESTRICT r1 = r_[1].data(), *RESTRICT r2 = r_[2].data(), *RESTRICT r3 = r_[3].data(), *RESTRICT r4 = r_[4].data();
 #pragma GCC ivdep
-    for (int i = 1; i < n; i++) {
+    for (int i = lo; i < hi; i++) {
       const double d0 = limited(rho[i] - rho[i - 1], rho[i + 1] - rho[i]), d1 = limited(u[i] - u[i - 1], u[i + 1] - u[i]);
       const double d2 = limited(p[i] - p[i - 1], p[i + 1] - p[i]), d3 = limited(yf[i] - yf[i - 1], yf[i + 1] - yf[i]), d4 = limited(yb[i] - yb[i - 1], yb[i + 1] - yb[i]);
       const double h = 0.5 * dt / dx[i], rc2 = rho[i] * c[i] * c[i], ui = u[i];
@@ -213,7 +234,7 @@ void PipeNet::step(double dt) {
     const double Ra = gas_.R[kAir], Rf = gas_.R[kFuel] - Ra, Rb = gas_.R[kBurned] - Ra;
     (void)R;
 #pragma GCC ivdep
-    for (int i = 1; i < n; i++) {
+    for (int i = lo + 1; i < hi; i++) {
       const double rl = r0[i - 1], ul = r1[i - 1], pl = r2[i - 1], yfl = r3[i - 1], ybl = r4[i - 1];
       const double rr = l0[i], ur = l1[i], pr = l2[i], yfr = l3[i], ybr = l4[i];
       // energy at the face, expanded about the cell it came from
@@ -238,7 +259,7 @@ void PipeNet::step(double dt) {
       F3[i] = g0 * y1; F4[i] = g0 * y2;
     }
   }
-  boundaries(dt);
+  for (size_t k = first; k < last; k++) for (int s = 0; s < 2; s++) end_flux(pipes[k], s, dt);
   {
     double* RESTRICT rho = rho_.data(); double* RESTRICT mom = mom_.data(); double* RESTRICT E = E_.data(); double* RESTRICT rf = rf_.data(); double* RESTRICT rb = rb_.data();
     const double *RESTRICT F0 = F_[0].data(), *RESTRICT F1 = F_[1].data(), *RESTRICT F2 = F_[2].data(), *RESTRICT F3 = F_[3].data(), *RESTRICT F4 = F_[4].data();
@@ -247,7 +268,7 @@ void PipeNet::step(double dt) {
     const double *RESTRICT l2 = l_[2].data(), *RESTRICT r2 = r_[2].data();
     double* RESTRICT qw = qw_.data();
 #pragma GCC ivdep
-    for (int i = 1; i < n; i++) {
+    for (int i = lo; i < hi; i++) {
       const double k = dt * iV[i], a = Af[i], b = Af[i + 1];
       // wall friction: Blasius, f = 0.0791 Re^-1/4 (Fanning); heat by the Colburn analogy, h = f/2 rho u cp Pr^-2/3
       const double au = std::fabs(u[i]) + 1e-3, th = T[i] * (1 / 273.15);
@@ -265,12 +286,8 @@ void PipeNet::step(double dt) {
       rb[i] += k * (a * F4[i] - b * F4[i + 1]);
     }
   }
-  for (Pipe& q : pipes) { double w = 0; for (int i = 0; i < q.n; i++) w += qw_[size_t(q.first + i)] / iV_[size_t(q.first + i)]; q.heat_W = w; }
-  primitives();
-}
-
-void PipeNet::boundaries(double dt) {
-  for (Pipe& q : pipes) for (int s = 0; s < 2; s++) end_flux(q, s, dt);
+  for (size_t k = first; k < last; k++) { Pipe& q = pipes[k]; double w = 0; for (int i = 0; i < q.n; i++) w += qw_[size_t(q.first + i)] / iV_[size_t(q.first + i)]; q.heat_W = w; }
+  return primitives(lo, hi);
 }
 
 // The state at the end face is joined to the last cell by an isentropic wave: u + 2 c / (g - 1) keeps its value. With
@@ -326,7 +343,7 @@ void PipeNet::end_flux(Pipe& q, int side, double dt) {
   auto put = [&](double mdotA, double pf, double uf, double H, double y1, double y2) {  // per area, outward
     F_[0][face] = mdotA * sgn; F_[1][face] = pf + mdotA * uf; F_[2][face] = H * sgn; F_[3][face] = mdotA * y1 * sgn; F_[4][face] = mdotA * y2 * sgn;
   };
-  e.mdot = 0;
+  e.mdot = 0; e.got = Got();
   if (!e.res || e.area_eff <= 0) { put(0, p_wall, 0, 0, 0, 0); return; }
   Reservoir& res = *e.res;
   const double sr = std::min(e.area_eff / A, 1.0), pr = res.p + e.ram;
@@ -361,11 +378,11 @@ void PipeNet::end_flux(Pipe& q, int side, double dt) {
     const double H = G * (en + pf / rf + 0.5 * uf * uf);
     put(G, pf, uf, H, yf, yb);
     const double k = A * dt;
-    res.dm += G * k; res.dmf += G * yf * k; res.dmb += G * yb * k; res.dH += H * k;
+    e.got.dm = G * k; e.got.dmf = G * yf * k; e.got.dmb = G * yb * k; e.got.dH = H * k;
     if (G > 0) {  // speed through the orifice, for the jet energy: continuity at the downstream pressure, at most sonic
       const double v = std::min(G / sr * Rg * Tf / std::max(res.p, 0.53 * pf), c);
-      res.jet += 0.5 * G * k * v * v;
-      res.push += G * k * uf;
+      e.got.jet = 0.5 * G * k * v * v;
+      e.got.push = G * k * uf;
     }
     e.mdot = G * A;
   } else {  // into the pipe
@@ -389,7 +406,7 @@ void PipeNet::end_flux(Pipe& q, int side, double dt) {
     const double H = G * res.h;
     put(-G, pf, -uf, -H, res.yf, res.yb);
     const double k = A * dt;
-    res.dm -= G * k; res.dmf -= G * res.yf * k; res.dmb -= G * res.yb * k; res.dH -= H * k; res.out += G * k;
+    e.got.dm = -G * k; e.got.dmf = -G * res.yf * k; e.got.dmb = -G * res.yb * k; e.got.dH = -H * k; e.got.out = G * k;
     e.mdot = -G * A;
   }
 }

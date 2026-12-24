@@ -10,7 +10,7 @@ namespace rl {
 static constexpr double kTail_m = 1.0, kTailApart_m = 1.2, kIntake_m = 2.5, kSound_m_s = 343, kFullScale_Pa = 14.0;
 static constexpr int kAhead = 48;            // 1 ms look-ahead
 static constexpr double kCeiling = 0.95;     // the limiter keeps the sound under this
-static constexpr double kPlateTime_s = 0.05; // a foot moves the throttle from shut to open in about this time
+static constexpr double kPlateTime_s = 0.03; // a quick stab at the pedal: shut to open. See DECISIONS.md
 
 Grid Live::grid_for(int c) {
   // cells no shorter than about one sound-rate step allows, so that one step per sample is usual
@@ -19,29 +19,36 @@ Grid Live::grid_for(int c) {
   return g;
 }
 
-Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode) {
+Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level, int from) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode) {
   if (level >= 0) build(std::min(level, 2));
   else {
-    // Time each grid at the speed limit and take the finest that needs less than 60% of one core.
-    for (int k = 0; k < 3; k++) {
-      build(k);
-      e_->omega = spec_.limit_rpm * 2 * kPi / 60; e_->throttle = plate_ = 1; throttle = 1; hold_rpm = spec_.limit_rpm;
-      const Spark keep = spark_mode_;
-      spark_mode_ = Spark::Thread;  // no worker yet, so no searches
-      float b[96];
-      double worst = 0;
-      for (int r = 0; r < 4; r++) {
-        const auto a = std::chrono::steady_clock::now();
-        for (int i = 0; i < 12; i++) generate(b, 96);
-        const double d = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count() / (12 * 96.0 / kRate);
-        if (r) worst = r == 1 ? d : std::min(worst, d);
-      }
-      spark_mode_ = keep;
-      throttle = 0; hold_rpm = 0;
-      if (worst < 0.6 || k == 2) { build(k); break; }
+    // One thread on the finest grid that leaves it well under half busy; if none does, two threads on the finest grid
+    // that leaves them under 60%, or else the coarsest.
+    from = std::clamp(from, 0, 2);
+    bool found = false;
+    for (int k = from; k < 3 && !found; k++) { build(k); found = time_grid() < 0.4; if (found) build(k); }
+    if (!found) {
+      team_ = std::make_unique<Team>();
+      for (int k = from; k < 3 && !found; k++) { build(k); found = time_grid() < 0.6 || k == 2; if (found) build(k); }
     }
   }
   if (spark_mode_ == Spark::Thread) worker_ = std::thread([this] { spark_loop(); });
+}
+double Live::time_grid() {
+  e_->omega = spec_.limit_rpm * 2 * kPi / 60; e_->throttle = plate_ = 1; throttle = 1; hold_rpm = spec_.limit_rpm;
+  const Spark keep = spark_mode_;
+  spark_mode_ = Spark::Thread;  // no worker yet, so no searches
+  float b[96];
+  double best = 1e9;
+  for (int r = 0; r < 4; r++) {
+    const auto a = std::chrono::steady_clock::now();
+    for (int i = 0; i < 12; i++) generate(b, 96);
+    const double d = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count() / (12 * 96.0 / kRate);
+    if (r) best = std::min(best, d);  // the first round warms the caches
+  }
+  spark_mode_ = keep;
+  throttle = 0; hold_rpm = 0;
+  return best;
 }
 Live::~Live() {
   { std::lock_guard<std::mutex> l(job_mutex_); quit_ = true; }
@@ -52,6 +59,7 @@ Live::~Live() {
 void Live::build(int level) {
   level_ = level;
   e_ = std::make_unique<Engine>(spec_, tab_, Calibration(), grid_for(level));
+  e_->team = team_.get();
   e_->omega = 1.3 * spec_.idle_rpm * 2 * kPi / 60;  // the starter has just let go
   e_->spark_mode = Engine::SparkMode::Map;
   e_->spark_deg = 15;
