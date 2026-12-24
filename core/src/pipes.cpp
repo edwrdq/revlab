@@ -318,7 +318,7 @@ void PipeNet::end_flux(Pipe& q, int side, double dt) {
     e.mdot = G * A;
   } else {  // into the pipe
     const NozzleGamma ng = nozzle_gamma(res.gamma);
-    const double G0 = sr * res.p / std::sqrt(res.R * res.T), cp = res.gamma / (res.gamma - 1) * res.R;
+    const double G0 = sr * e.cd_in * res.p / std::sqrt(res.R * res.T), cp = res.gamma / (res.gamma - 1) * res.R;
     double lo = std::max(p_wall, 0.0), hi = res.p, G = 0, uf = 0, rf = 0;
     auto eval = [&](double pf) {  // rises with pf
       uf = (pf - p) / Z - un;  // inward speed

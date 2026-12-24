@@ -72,7 +72,7 @@ TEST(4, "Pipe resonance") {
     const double c = std::sqrt((1 + mx.R / mx.cv(T)) * mx.R * T);
     Reservoir air; air.set(1e5, T, mx, 0, yb);
     for (int i = -1; i <= n.pipes[0].n; i++) { const double x = (i + .5) * n.pipes[0].dx; n.set_cell(0, i, 1e5 * (1 + 0.01 * std::cos(kPiPipe * x / L * (open ? 0.5 : 1))), T, 0, yb, 0); }
-    if (open) n.pipes[0].end[1] = {&air, 1, 0, 0};
+    if (open) n.pipes[0].end[1] = {&air, 1, 0, 0, 1};
     n.finish();
     const double f0 = open ? c / (4 * L) : c / (2 * L);
     double t = 0, last = n.pressure(0, 0) - 1e5, t1 = 0, t2 = 0; int k = 0;
@@ -98,7 +98,7 @@ TEST(4, "Steady flow through an area change") {
     n.add(smooth(0.4, .05, .035), 0.008);
     Reservoir in, out;
     in.set(1e5, 300, g.mix(0, 0), 0, 0); out.set(pe, 300, g.mix(0, 0), 0, 0);
-    n.pipes[0].end[0] = {&in, 1, 0, 0}; n.pipes[0].end[1] = {&out, 1, 0, 0};
+    n.pipes[0].end[0] = {&in, 1, 0, 0, 1}; n.pipes[0].end[1] = {&out, 1, 0, 0, 1};
     n.fill(0, pe, 300, 0, 0); n.finish();
     for (double t = 0; t < 0.4;) { const double dt = n.max_dt(0.8); n.step(dt); t += dt; }
     const double gam = 1 + g.R[kAir] / g.mix(0, 0).cv(298), R = g.R[kAir];
@@ -138,7 +138,7 @@ TEST(4, "Orifice flow") {
     n.add(smooth(0.2, .06, .06), 0.01);
     Reservoir a, b; a.set(3e5, 400, g.mix(0, 0), 0, 0); b.set(3e5 * r, 400, g.mix(0, 0), 0, 0);
     const double hole = 1.5e-4;
-    n.pipes[0].end[0] = {&a, 1, 0, 0}; n.pipes[0].end[1] = {&b, hole, 0, 0};
+    n.pipes[0].end[0] = {&a, 1, 0, 0, 1}; n.pipes[0].end[1] = {&b, hole, 0, 0, 1};
     n.fill(0, 3e5, 400, 0, 0); n.finish();
     for (double t = 0; t < 0.3;) { const double dt = n.max_dt(0.8); n.step(dt); t += dt; }
     const double gam = 1 + g.R[kAir] / g.mix(0, 0).cv(400), ref = hole * 3e5 / std::sqrt(g.R[kAir] * 400) * exact_psi(r, gam);
@@ -155,8 +155,8 @@ TEST(4, "Closed network") {
   Volume a, b; a.V = 4e-4; b.V = 2e-3;
   for (int i = 0; i < 4; i++) { PipeSpec s; s.length_m = 0.3 + 0.13 * i; s.d0_m = 0.035; s.d1_m = 0.035 + 0.004 * i; s.heat = 0; s.loss_K = 0.5; n.add(s, 0.012); }
   a.fill(g, 1.2e5, 700, 0.0, 0.9); b.fill(g, 0.9e5, 320, 0.03, 0.0);
-  for (int i = 0; i < 4; i++) { n.fill(i, 1e5 * (1 + 0.6 * i), 300 + 300 * i, 0.02 * i, 0.3 * i); n.pipes[size_t(i)].end[1] = {&a.res, 1, 0, 0}; }
-  n.pipes[0].end[0] = {&b.res, 1, 0, 0}; n.pipes[1].end[0] = {&b.res, 3e-4, 0, 0};
+  for (int i = 0; i < 4; i++) { n.fill(i, 1e5 * (1 + 0.6 * i), 300 + 300 * i, 0.02 * i, 0.3 * i); n.pipes[size_t(i)].end[1] = {&a.res, 1, 0, 0, 1}; }
+  n.pipes[0].end[0] = {&b.res, 1, 0, 0, 1}; n.pipes[1].end[0] = {&b.res, 3e-4, 0, 0, 1};
   n.finish();
   const double m0 = n.mass() + a.mass() + b.mass(), e0 = n.energy() + a.U + b.U;
   // energies are absolute and nearly cancel, so the yardstick is the energy above 0 K scale: p V / (gamma - 1)
@@ -175,7 +175,7 @@ TEST(4, "Cost") {
   PipeNet n(g);
   Reservoir air; air.set(1e5, 300, g.mix(0, 0), 0, 0);
   for (int i = 0; i < 8; i++) { PipeSpec s; s.length_m = 0.6; n.add(s, 0.025); }
-  for (int i = 0; i < 8; i++) { n.fill(i, 1.3e5, 800, 0, 1); n.pipes[size_t(i)].end[1] = {&air, 1e-3, 0, 0}; }
+  for (int i = 0; i < 8; i++) { n.fill(i, 1.3e5, 800, 0, 1); n.pipes[size_t(i)].end[1] = {&air, 1e-3, 0, 0, 1}; }
   n.finish();
   const auto t0 = std::chrono::steady_clock::now();
   const int N = 40000;

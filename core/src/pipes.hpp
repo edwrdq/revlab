@@ -44,7 +44,9 @@ struct PipeSpec {
 
 class PipeNet {
  public:
-  struct End { Reservoir* res = nullptr; double area_eff = 0; double last_p = 0; double mdot = 0; };  // null: closed. mdot outward, kg/s
+  // null: closed. area_eff holds for both directions; cd_in is the contraction of flow that enters the pipe here:
+  // the jet fills cd_in of the pipe and then spreads, which loses (1/cd_in - 1)^2 velocity heads. mdot outward, kg/s
+  struct End { Reservoir* res = nullptr; double area_eff = 0; double last_p = 0; double mdot = 0; double cd_in = 1; };
   struct Pipe { int first = 0, n = 0; double dx = 0; End end[2]; double wall_K = 300, heat_W = 0; PipeSpec spec; };
   std::vector<Pipe> pipes;
 

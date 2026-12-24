@@ -67,19 +67,22 @@ void Engine::build(const Grid& g) {
     net_.fill(id, amb_.p_Pa, T, 0, yb);
     return id;
   };
-  auto join = [&](int p, int end, Reservoir* r) { net_.pipes[size_t(p)].end[end] = {r, 1.0, 0, 0}; };  // area set in finish below
+  auto join = [&](int p, int end, Reservoir* r, double cd_in = 1) { net_.pipes[size_t(p)].end[end] = {r, 1.0, 0, 0, cd_in}; };  // 1 m2: wider than any pipe, so the full end is open
+  // Entry losses, in velocity heads: 0.5 for a pipe cut square in a box, 0.04 for a well rounded mouth (I. E. Idelchik,
+  // Handbook of Hydraulic Resistance, ch. 3), so cd_in = 1 / (1 + sqrt(K)). A collector's outlet cone lies between.
+  const double square = 0.586, cone = 0.76, rounded = 0.83;
   // Flanged or not, a pipe mouth behaves as if it were longer by about 0.6 radii (Levine and Schwinger, Phys. Rev. 73, 1948)
   const double mouth = 0.6 * 0.5;
   duct_ = pipe(s_.duct_mm + mouth * s_.duct_d_mm, s_.duct_d_mm, s_.duct_d_mm, g.intake_m * 1.5, amb_.T_K, 0, amb_.T_K, 1.2, s_.duct_loss, 0);
-  join(duct_, 0, &air_in_); join(duct_, 1, &vol_[size_t(throttle_vol_)].res);
+  join(duct_, 0, &air_in_, rounded); join(duct_, 1, &vol_[size_t(throttle_vol_)].res);
   for (int i = 0; i < n; i++) {
     runner_.push_back(pipe(s_.runner_mm, s_.runner_d0_mm, s_.runner_d1_mm, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3));
-    join(runner_.back(), 0, &vol_[size_t(plenum_)].res);
-    net_.pipes[size_t(runner_.back())].end[1] = {&cres_[size_t(i)], 0, 0, 0};
+    join(runner_.back(), 0, &vol_[size_t(plenum_)].res, rounded);
+    net_.pipes[size_t(runner_.back())].end[1] = {&cres_[size_t(i)], 0, 0, 0, 1};
   }
   for (int i = 0; i < n; i++) {
     header_.push_back(pipe(s_.header_mm, s_.header_d0_mm, s_.header_d1_mm, g.exhaust_m, 900, 1, 750, 1.4, 0.3, 1.4));
-    net_.pipes[size_t(header_.back())].end[0] = {&cres_[size_t(i)], 0, 0, 0};
+    net_.pipes[size_t(header_.back())].end[0] = {&cres_[size_t(i)], 0, 0, 0, 1};
   }
   std::vector<int> goes_to(size_t(n), -1), pair_vol;
   for (int k = 0; k < groups; k++) { pair_vol.push_back(volume(0.4 * s_.collector_L, 850, 1, 750)); for (int c : s_.header_pairs[size_t(k)]) goes_to[size_t(c - 1)] = pair_vol.back(); }
@@ -87,7 +90,7 @@ void Engine::build(const Grid& g) {
   for (int i = 0; i < n; i++) join(header_[size_t(i)], 1, &vol_[size_t(goes_to[size_t(i)] >= 0 ? goes_to[size_t(i)] : collector_[size_t(s_.bank[size_t(i)])])].res);
   for (int k = 0; k < groups; k++) {
     secondary_.push_back(pipe(s_.secondary_mm, s_.secondary_d_mm, s_.secondary_d_mm, g.exhaust_m, 850, 1, 750, 1.3, 0.2, 1.2));
-    join(secondary_.back(), 0, &vol_[size_t(pair_vol[size_t(k)])].res);
+    join(secondary_.back(), 0, &vol_[size_t(pair_vol[size_t(k)])].res, cone);
     join(secondary_.back(), 1, &vol_[size_t(collector_[size_t(s_.bank[size_t(s_.header_pairs[size_t(k)][0] - 1)])])].res);
   }
   std::vector<int> m1, m2;
@@ -96,16 +99,15 @@ void Engine::build(const Grid& g) {
   const double share = banks > s_.exhausts ? 1 / std::sqrt(2.0) : 1;
   for (int b = 0; b < banks; b++) {
     down_.push_back(pipe(s_.pipe_mm, s_.pipe_d_mm * share, s_.pipe_d_mm * share, g.exhaust_m * 1.5, 800, 1, 650, 1.3, s_.pipe_loss, 1.0));
-    join(down_.back(), 0, &vol_[size_t(collector_[size_t(b)])].res);
+    join(down_.back(), 0, &vol_[size_t(collector_[size_t(b)])].res, cone);
     join(down_.back(), 1, &vol_[size_t(m1[size_t(std::min(b, s_.exhausts - 1))])].res);
   }
   for (int e = 0; e < s_.exhausts; e++) {
     mid_.push_back(pipe(s_.muffler_pipe_mm, s_.pipe_d_mm, s_.pipe_d_mm, g.exhaust_m * 1.5, 700, 1, 600, 1.3, 0.3, 1));
-    join(mid_.back(), 0, &vol_[size_t(m1[size_t(e)])].res); join(mid_.back(), 1, &vol_[size_t(m2[size_t(e)])].res);
+    join(mid_.back(), 0, &vol_[size_t(m1[size_t(e)])].res, square); join(mid_.back(), 1, &vol_[size_t(m2[size_t(e)])].res, square);
     tail_.push_back(pipe(s_.tail_mm + mouth * s_.tail_d_mm, s_.tail_d_mm, s_.tail_d_mm, g.exhaust_m * 1.5, 700, 1, 550, 1.2, 0.2, 1));
-    join(tail_.back(), 0, &vol_[size_t(m2[size_t(e)])].res); join(tail_.back(), 1, &air_out_);
+    join(tail_.back(), 0, &vol_[size_t(m2[size_t(e)])].res, square); join(tail_.back(), 1, &air_out_, square);
   }
-  for (auto& p : net_.pipes) for (int e = 0; e < 2; e++) if (p.end[e].area_eff == 1.0) p.end[e].area_eff = 1.0;  // m2: larger than any pipe, so the full end is open
   net_.finish();
   pipe_heat_.assign(net_.pipes.size(), 0); pipe_Tg_.assign(net_.pipes.size(), 0);
 }
