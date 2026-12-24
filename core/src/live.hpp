@@ -19,11 +19,12 @@ struct LiveView {  // what the window draws; a copy, so nothing waits for the so
 class Live {
  public:
   static constexpr int kRate = 48000;
-  enum class Spark { Thread, Inline };  // where the spark search runs: beside the sound thread, or in it (repeatable)
+  // where the spark search runs: beside the sound thread, in it (repeatable), or nowhere (only the map, for measurements)
+  enum class Spark { Thread, Inline, Off };
 
-  // coarseness 0, 1 or 2; -1 measures this computer and takes the finest, not finer than `from`, that keeps up. If one
+  // coarseness 0, 1 or 2; -1 measures this computer and takes the finest that keeps up with room to spare. If one
   // thread is too slow it takes a second one for the gas, so with the spark search it never uses more than three.
-  Live(EngineSpec spec, std::shared_ptr<const Tables> tables, Spark spark, int coarseness = -1, int from = 0);
+  Live(EngineSpec spec, std::shared_ptr<const Tables> tables, Spark spark, int coarseness = -1, int gas_threads = 1);
   ~Live();
   Live(const Live&) = delete;
   Live& operator=(const Live&) = delete;
@@ -39,7 +40,9 @@ class Live {
   std::atomic<double> rpm{0}, torque_Nm{0}, plate{0}, manifold_Pa{0}, spark_deg{0}, seconds{0}, peak_out{0};
   std::atomic<bool> limiting{false};
   std::atomic<double> spark_busy_s{0};  // CPU time of the spark thread
-  void set_speed(double rpm);       // before the first generate: go on from here instead of from idle
+  // Goes on with the next coarser grid, without a break in the sound: the new engine is built here, on the caller's
+  // thread, and takes over the gas of the old one between two blocks. False if there is no coarser one.
+  bool coarsen();
   int coarseness() const { return level_; }
   int threads() const { return 1 + (team_ != nullptr) + worker_.joinable(); }
   int cells() const { return e_->cells(); }
@@ -51,23 +54,27 @@ class Live {
 
  private:
   void build(int level);
-  double time_grid();  // share of real time one thread needs at the speed limit
+  std::unique_ptr<Engine> make_engine(int level) const;
+  double time_grid();  // share of real time needed at the speed limit
   void step_sample(double flow_out[2], double& flow_in);
   void control(double dt);
   void offer_spark(int cyl);
   void spark_loop();
   double spark_guess(double rpm, double p_Pa) const;
-  struct Job { std::unique_ptr<Cylinder> c; double th0, evo, rpm, p; Walls w; };
+  struct Job { Cylinder c; double th0 = 0, evo = 0, rpm = 0, p = 0; Walls w; };
   void solve_spark(const Job& j);
+  void draw();  // leaves a picture for view()
 
   EngineSpec spec_;
   std::shared_ptr<const Tables> tab_;
   std::unique_ptr<Team> team_;
   std::unique_ptr<Engine> e_;
-  int level_ = 0;
+  std::atomic<int> level_{0};
+  std::atomic<Engine*> next_{nullptr}, spent_{nullptr};  // handed to and from the sound thread by coarsen()
+  int next_level_ = 0;
   Spark spark_mode_;
-  double plate_ = 0, idle_i_ = 0, cut_ = 0, hold_ = 0, rate_ = 0, last_rpm_ = 0;
-  double q_out_[2] = {0, 0}, q_in_ = 0;    // last mass flows, kg/s
+  double plate_ = 0, idle_i_ = 0, cut_ = 0, hold_ = 0, rate_ = 0, last_rpm_ = 0, p_map_ = 0;
+  double q_out_[2] = {0, 0}, q_in_ = 0;    // last volume flows, m3/s
   static constexpr int kFar = 1024;         // samples of delay kept: 21 ms
   double far_[2][kFar] = {};                // second tailpipe and intake mouth, still on their way
   int far_i_ = 0;
@@ -78,11 +85,16 @@ class Live {
   double turned_ = 0, work_ = 0, torque_mean_ = 0;
   double since_spark_ = 0;
   std::atomic<double> spark_offset_{0};
-  std::mutex job_mutex_, view_mutex_;
-  std::condition_variable job_cv_;
+  // The one job of the spark thread. The sound thread fills it when it is free, never waits and never allocates.
+  enum { kFree, kFilled, kQuit };
+  std::atomic<int> job_state_{kFree};
   std::unique_ptr<Job> job_;
-  bool quit_ = false;
   std::thread worker_;
-  LiveView view_;
+  // Three pictures: one being written, one being read, one ready. Handing over is one exchange.
+  static constexpr int kFresh = 4;
+  std::vector<LiveView::Cyl> shot_[3];
+  int shot_w_ = 0, shot_r_ = 1;
+  std::atomic<int> shot_ready_{2};
+  std::mutex reader_mutex_;  // between readers only
 };
 }  // namespace rl

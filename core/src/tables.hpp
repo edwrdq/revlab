@@ -1,5 +1,6 @@
 // Chemistry solved ahead of time: ignition delay and burned gas state, stored as compact binary tables.
 #pragma once
+#include <array>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -33,7 +34,7 @@ class IgnitionTable {
 
   // The two gas state directions only, for one charge. Cheap enough for the live model.
   struct Slice {
-    Axis invT, lnp; std::vector<float> v;
+    Axis invT, lnp; std::array<float, 260> v;  // no allocation: the sound thread makes one at every spark
     double ln_delay(double T_K, double p_Pa) const;  // continues in a straight line outside the table
   };
   Slice slice(double ph, double residual) const;
@@ -51,8 +52,8 @@ class BurnedTable {
   void build(int threads);
 
   struct State { double u, R, du_dT, du_dp, dR_dT, dR_dp; };
-  struct Slice {
-    Axis T, lnp; std::vector<float> v;
+  struct Slice {  // the table at one phi. Points into it and blends as it reads, so making one costs nothing
+    Axis T, lnp; const float *a = nullptr, *b = nullptr; double w = 0;
     double phi = 1;
     State state(double T_K, double p_Pa) const;
     void radicals(double T_K, double p_Pa, double out[5]) const;  // O, O2, OH, H, N2 in mol/kg

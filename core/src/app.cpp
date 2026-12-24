@@ -21,25 +21,16 @@ App::~App() { audio_.stop(); }
 
 Json App::start_engine(const std::string& id, bool null_device, int coarseness) {
   Json r = Json::object();
-  const bool carry = coarseness >= 0 && live_ && engine_id_ == id;  // the same engine must go on with a coarser grid
-  std::shared_ptr<Live> before;
   if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) return r.set("error", "no such engine");
   try {
     if (!tables_) tables_ = std::make_shared<const Tables>(Tables::load(data_dir_ + "/tables.bin"));
     const EngineSpec s = EngineSpec::load(data_dir_ + "/engines/" + id + ".json");
     audio_.stop();
-    auto next = std::make_shared<Live>(s, tables_, Live::Spark::Thread, carry ? -1 : coarseness, carry ? coarseness : 0);
-    if (coarseness < 0 || engine_id_ != id) note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
-    else note_ = "Live model coarsened to keep up";
-    if (carry) before = live_;
+    auto next = std::make_shared<Live>(s, tables_, Live::Spark::Thread, coarseness);
+    note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
     live_ = next; spec_ = s; engine_id_ = id;
   } catch (const std::exception& e) { return r.set("error", std::string(e.what())); }
   load_ = load_busy_ = load_made_ = 0;
-  if (before) {  // the same engine on a coarser grid: carry on where it was
-    live_->throttle = before->throttle.load(); live_->pull_rpm_s = before->pull_rpm_s.load();
-    live_->hold_rpm = before->hold_rpm.load() > 0 ? before->rpm.load() : 0;
-    live_->set_speed(before->rpm.load());
-  }
   Live* e = live_.get();
   if (!audio_.start([e](float* o, int n) { e->generate(o, n); }, null_device)) return r.set("error", "no sound device could be opened");
   if (audio_.is_null && !null_device) note_ = "No sound device found: running silently";
@@ -47,14 +38,14 @@ Json App::start_engine(const std::string& id, bool null_device, int coarseness) 
   return r.set("engine", spec_.name).set("coarseness", live_->coarseness());
 }
 
-// If the sound thread needs nearly all the time there is, go on with a coarser grid, and say so.
+// If the sound thread needs nearly all the time there is, it goes on with a coarser grid, and the window says so.
 void App::watch_load() {
   if (!live_ || !audio_.running()) return;
   const double busy = audio_.generator_busy_s.load(), made = double(audio_.frames_made.load()) / AudioOut::kRate;
   if (made - load_made_ < 1.0) return;
   load_ = (busy - load_busy_) / (made - load_made_);
   load_busy_ = busy; load_made_ = made;
-  if (load_ > 0.92 && live_->coarseness() < 2) start_engine(engine_id_, audio_.is_null, live_->coarseness() + 1);
+  if (load_ > 0.85 && live_->coarsen()) note_ = "Live model coarsened to keep up";
 }
 
 Json App::command(const std::string& line) {

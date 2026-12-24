@@ -1,4 +1,10 @@
 #include "prompt.hpp"
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+namespace rl { void flush_tiny_numbers() { _mm_setcsr(_mm_getcsr() | 0x8040); } }
+#else
+namespace rl { void flush_tiny_numbers() {} }
+#endif
 #ifdef __linux__
 #include <cstdio>
 #include <pthread.h>
@@ -18,7 +24,14 @@ void run_promptly() {
       b = a;
       int c = fgetc(f);
       if (c == '-') { if (fscanf(f, "%d", &b) != 1) break; c = fgetc(f); }
-      for (int i = a; i <= b && i < CPU_SETSIZE; i++) CPU_SET(size_t(i), &set);
+      for (int i = a; i <= b && i < CPU_SETSIZE; i++) {
+        // one hardware thread of each core: two sound threads on the same core would slow each other down
+        int first = i;
+        char path[96];
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", i);
+        if (FILE* q = fopen(path, "r")) { if (fscanf(q, "%d", &first) != 1) first = i; fclose(q); }
+        if (first == i) CPU_SET(size_t(i), &set);
+      }
       if (c != ',') break;
     }
     fclose(f);

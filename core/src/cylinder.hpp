@@ -64,7 +64,8 @@ struct Calibration {
 
 struct Walls { double head_K = 450, piston_K = 500, liner_K = 400; };
 
-struct Inflow {  // what the valves move during one step; positive into the cylinder
+struct Inflow {
+  double open = -1;  // part of the step with a valve open; -1: all or nothing, as `closed` says  // what the valves move during one step; positive into the cylinder
   double m[kLumps] = {};
   double H = 0;         // J, total enthalpy
   double jet_J = 0;     // kinetic energy carried in by the intake jet
@@ -87,6 +88,10 @@ class Cylinder {
   double p = 1e5, T = 300, U = 0; // pressure, mean temperature, internal energy
   double V = 0;
   bool two_zone = false;
+  // For the live engine, whose steps are fixed and short: the flame grows in the rest of the step the spark falls in, and
+  // searches stop at an error of 1e-8 or so. Solve keeps the scheme it was calibrated with.
+  bool live = false;
+  bool burning() const { return two_zone && m_b < M_; }  // some of the charge is still unburned
   double m_b = 0, m_e = 0, T_u = 0, T_b = 0, h_u = 0, H_b = 0, V_b = 0;
   double K = 0, k = 0;            // J, mean flow and turbulence energy
   double nNO = 0;                 // mol
@@ -122,12 +127,13 @@ class Cylinder {
   void ignite_now();
   void merge();
   void step_single(double th0, double th1, double dt, bool closed, const Inflow& in, const Calibration& c, const Walls& w, double rpm);
-  void step_burning(double th0, double th1, double dt, const Calibration& c, const Walls& w, double rpm);
-  double woschni(double Tm, double rpm, bool closed, const Calibration& c) const;
+  void step_burning(double th0, double th1, double dt, double open, const Calibration& c, const Walls& w, double rpm);
+  double woschni(double Tm, double rpm, double open, const Calibration& c) const;  // open: part of the step with a valve open
   void turbulence(double dt, double rho_ratio, double jet_J, double m_out, const Calibration& c);
   CrankGeometry g_;
   std::shared_ptr<const Chamber> ch_;
   std::shared_ptr<const Tables> tab_;
+  double bore_factor_;
   std::shared_ptr<const GasModel> gas_;
   GasModel::Mix mu_{};
   static constexpr double kRichStep = 0.05;

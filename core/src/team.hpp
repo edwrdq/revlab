@@ -35,6 +35,7 @@ class Team {
  private:
   void loop() {
     run_promptly();
+    flush_tiny_numbers();
     unsigned seen = 0;
     for (;;) {
       const auto since = std::chrono::steady_clock::now();

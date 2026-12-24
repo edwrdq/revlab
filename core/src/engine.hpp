@@ -9,8 +9,9 @@
 #include "spec.hpp"
 
 namespace rl {
+class Team;
 struct Ambient { double p_Pa = 99000, T_K = 298.15; };  // SAE J1349 reference air: 25 C, 99 kPa dry
-struct Grid { double intake_m = 0.012, exhaust_m = 0.014; };
+struct Grid { double intake_m = 0.012, exhaust_m = 0.014; bool single = false; };  // single: pipe cells in single precision, for the live engine
 
 struct LiftCurve {  // smooth lift with continuous acceleration that starts and ends at zero
   double centre = 0, half = 1, lift = 0;  // rad, rad, m; centre in local crank angle
@@ -49,7 +50,7 @@ class Engine {
 
   // ---- controls ----
   double omega = 100;           // rad/s
-  Team* team = nullptr;         // shares each step between two threads; not owned
+  Team* team = nullptr;         // shares each step between two threads, a bank each; not owned
   double throttle = 1;          // 0 closed to 1 wide open
   double idle_air = 0;          // m2 of extra opening past the throttle
   bool fuel_on = true, spark_on = true;
@@ -77,6 +78,9 @@ class Engine {
   double outlet_velocity(int k) const;
   double outlet_density(int k) const;
   double inlet_velocity() const;
+  double inlet_volume_flow() const;                                // m3/s of gas through the mouth, inward
+  double outlet_volume_flow(int k) const;                          // m3/s outward: what the outside air feels
+  void take_state(const Engine& from);                             // goes on where the same engine on another grid was
   double plenum_pressure() const { return vol_[size_t(plenum_)].p; }
   const CylinderReport& last(int cyl) const { return last_[size_t(cyl)]; }
   double intake_lift(int cyl) const { return lift_in_[size_t(cyl)]; }
@@ -110,22 +114,36 @@ class Engine {
   PipeNet net_;
   std::vector<Volume> vol_;
   Reservoir air_in_, air_out_;
+  std::vector<Reservoir> mouth_;  // the gas just outside each tailpipe, live engine only
+  void stir_mouth(Reservoir& r, double radius_m);
   std::vector<Cylinder> cyl_;
-  struct Task { Inflow in; double a0 = 0, knock = 0, work = 0; bool closed = false, was = false; };  // one cylinder's part of a step
+  struct Task { Inflow in; double a0 = 0, knock = 0, work = 0; bool closed = false, was = false, shut = false; };  // one cylinder's part of a step
+  struct Merge { int vol, pipe; };
+  struct alignas(64) Group {  // cylinders first to last - 1 with their pipes: work for one thread
+    int first = 0, last = 0;
+    size_t pipe0 = 0, pipe1 = 0;
+    std::vector<int> vols;       // junctions that only pipes of this group reach
+    std::vector<Merge> merges;   // and the pipes they point into
+    double torque = 0, exh_H = 0, exh_m = 0, col_sum = 0;  // this step's share of the sums
+  };
+  std::vector<Group> group_;
+  void step_group(int g, double dt);
+  void step_junctions(const std::vector<int>& vols, const std::vector<Merge>& merges, Group& sum, double dt);
   std::vector<Task> task_;
   std::vector<Reservoir> cres_;
-  struct Merge { int vol, pipe; };
-  std::vector<Merge> merges_;  // collectors and the pipe each points into
+  std::vector<int> shared_vols_;
+  std::vector<Merge> merges_;  // shared collectors and the pipe each points into
   std::vector<Walls> walls_;
   std::vector<CylinderReport> now_, last_;
   std::vector<double> fire_, ivc_, spark_, spark_follow_, lift_in_, lift_ex_, p_exh_work_;
+  std::vector<char> is_collector_;
   std::vector<int> runner_, header_, secondary_, down_, mid_, tail_, collector_;
   int duct_ = -1, plenum_ = -1, throttle_vol_ = -1;
   LiftCurve in_, ex_;
   double evo_ = 0, cam_rpm_ = -1;
+  bool live_ = false;  // steps are set by the sound rate
   double theta_ = 0, torque_ = 0, afr_ = 12.8;
   double exh_H_ = 0, exh_m_ = 0, T_exh_ = 900, plen_sum_ = 0, col_sum_ = 0, t_cycle_ = 0, p_plen_ = 0, p_col_ = 0;
-  double fuel_injected_ = 0, air_in_kg_ = 0;
   std::vector<double> pipe_heat_, pipe_Tg_;
   double knock_level_ = 0, fmep_ = 1e5;
   int closings_ = 0, last_closed_ = 0;

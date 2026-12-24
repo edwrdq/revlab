@@ -62,7 +62,8 @@ void IgnitionTable::build(const Mechanism& m, int threads) {
 IgnitionTable::Slice IgnitionTable::slice(double ph, double f) const {
   int ip, ir; double wp[4], wr[4];
   cubic(phi, ph, ip, wp); cubic(res, f, ir, wr);
-  Slice s{invT, lnp, std::vector<float>(size_t(invT.n) * size_t(lnp.n), 0.f)};
+  Slice s{invT, lnp, {}};
+  if (s.v.size() != size_t(invT.n) * size_t(lnp.n)) throw std::logic_error("ignition table and slice differ in size");
   const size_t n2 = s.v.size();
   for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) {
     const float w = float(wp[a] * wr[b]);
@@ -109,21 +110,19 @@ void BurnedTable::build(int threads) {
 void BurnedTable::slice(double ph, Slice& s) const {
   const double q = std::clamp((ph - phi.x0) / phi.dx, 0.0, double(phi.n - 1));
   const int k = std::min(int(q), phi.n - 2);
-  const float w = float(q - k);
   const size_t n = size_t(T.n) * size_t(lnp.n) * kFields;
-  s.T = T; s.lnp = lnp; s.phi = ph; s.v.resize(n);
-  const float *a = &v[n * size_t(k)], *b = a + n;
-  for (size_t i = 0; i < n; i++) s.v[i] = a[i] + w * (b[i] - a[i]);
+  s.T = T; s.lnp = lnp; s.phi = ph; s.w = q - k;
+  s.a = &v[n * size_t(k)]; s.b = s.a + n;
 }
 BurnedTable::State BurnedTable::Slice::state(double Tk, double p) const {
   const double x = (Tk - T.x0) / T.dx, y = (std::log(p) - lnp.x0) / lnp.dx;
   const int i = std::clamp(int(x), 0, T.n - 2), j = std::clamp(int(y), 0, lnp.n - 2);
   const double fx = x - i, fy = std::clamp(y - j, 0.0, 1.0);  // temperature continues in a straight line, pressure is held
-  const float* a = &v[kFields * (size_t(i) + size_t(T.n) * size_t(j))];
-  const float* b = a + kFields * size_t(T.n);
+  const size_t at = kFields * (size_t(i) + size_t(T.n) * size_t(j)), up = kFields * size_t(T.n);
   State s;
-  auto two = [&](int f, double& val, double& dT, double& dp) {
-    const double a0 = a[f], a1 = a[kFields + f], b0 = b[f], b1 = b[kFields + f];
+  auto two = [&](size_t f, double& val, double& dT, double& dp) {
+    auto node = [&](size_t k) { return double(a[k + f]) + w * (double(b[k + f]) - double(a[k + f])); };
+    const double a0 = node(at), a1 = node(at + kFields), b0 = node(at + up), b1 = node(at + up + kFields);
     const double lo = a0 + fx * (a1 - a0), hi = b0 + fx * (b1 - b0);
     val = lo + fy * (hi - lo);
     dT = ((a1 - a0) + fy * ((b1 - b0) - (a1 - a0))) / T.dx;
@@ -136,11 +135,10 @@ void BurnedTable::Slice::radicals(double Tk, double p, double out[5]) const {
   const double x = std::clamp((Tk - T.x0) / T.dx, 0.0, T.n - 1.0001), y = std::clamp((std::log(p) - lnp.x0) / lnp.dx, 0.0, lnp.n - 1.0001);
   const int i = int(x), j = int(y);
   const double fx = x - i, fy = y - j;
-  const float* a = &v[kFields * (size_t(i) + size_t(T.n) * size_t(j))];
-  const float* b = a + kFields * size_t(T.n);
-  for (int f = 0; f < 5; f++) {
-    const int k = XO + f;
-    const double lo = a[k] + fx * (a[kFields + k] - a[k]), hi = b[k] + fx * (b[kFields + k] - b[k]);
+  const size_t at = kFields * (size_t(i) + size_t(T.n) * size_t(j)), up = kFields * size_t(T.n);
+  for (size_t f = 0; f < 5; f++) {
+    auto node = [&](size_t k) { return double(a[k + XO + f]) + w * (double(b[k + XO + f]) - double(a[k + XO + f])); };
+    const double lo = node(at) + fx * (node(at + kFields) - node(at)), hi = node(at + up) + fx * (node(at + up + kFields) - node(at + up));
     out[f] = lo + fy * (hi - lo);
   }
 }

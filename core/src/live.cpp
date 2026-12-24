@@ -1,37 +1,44 @@
 #include "live.hpp"
+#include "prompt.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 
 namespace rl {
 // The microphone is 1 m behind the left tailpipe. A second one is 1.2 m to the right of the first, and the intake mouth is
-// 2.5 m away at the front. A pipe mouth is a simple source: p = d(mass flow)/dt / (4 pi r), later by r / 343 m/s (Morse and
-// Ingard, Theoretical Acoustics, ch. 7). Delays count from the nearest source.
-static constexpr double kTail_m = 1.0, kTailApart_m = 1.2, kIntake_m = 2.5, kSound_m_s = 343, kFullScale_Pa = 14.0;
+// 2.5 m away at the front. A pipe mouth is a simple source: it pushes the outside air by the volume Q that comes out, so
+// p = rho_air dQ/dt / (4 pi r), later by r / 343 m/s (Morse and Ingard, Theoretical Acoustics, ch. 7). It is the density of
+// the outside air that counts, not that of the gas: see docs/AUDIO.md. Delays count from the nearest source.
+static constexpr double kTail_m = 1.0, kTailApart_m = 1.2, kIntake_m = 2.5, kSound_m_s = 343, kFullScale_Pa = 14.0, kAir_kg_m3 = 99000 / (287.05 * 298.15);
 static constexpr int kAhead = 48;            // 1 ms look-ahead
 static constexpr double kCeiling = 0.95;     // the limiter keeps the sound under this
 static constexpr double kPlateTime_s = 0.03; // a quick stab at the pedal: shut to open. See DECISIONS.md
 
 Grid Live::grid_for(int c) {
-  // cells no shorter than about one sound-rate step allows, so that one step per sample is usual
-  static const double in[3] = {0.020, 0.030, 0.045}, ex[3] = {0.034, 0.048, 0.070};
-  Grid g; g.intake_m = in[c]; g.exhaust_m = ex[c];
+  // Cells long enough that nothing crosses one in a sound sample: 1300 m/s at 48 kHz is 27 mm. That is exhaust gas blown
+  // back into a runner when the throttle shuts. A change of the number of steps per sample would be heard as a tick.
+  static const double in[3] = {0.028, 0.036, 0.048}, ex[3] = {0.034, 0.048, 0.070};
+  Grid g; g.intake_m = in[c]; g.exhaust_m = ex[c]; g.single = true;
   return g;
 }
 
-Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level, int from) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode) {
+// Shares of real time a grid may need when it is measured with nothing else going on. In the window the same engine
+// needs up to 1.8 times as much, because the processor slows down between blocks and other programs share it.
+static constexpr double kOneThread = 0.35, kTwoThreads = 0.60;
+
+Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level, int gas_threads) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode) {
+  if (gas_threads > 1) team_ = std::make_unique<Team>();
   if (level >= 0) build(std::min(level, 2));
   else {
-    // One thread on the finest grid that leaves it well under half busy; if none does, two threads on the finest grid
-    // that leaves them under 60%, or else the coarsest.
-    from = std::clamp(from, 0, 2);
-    bool found = false;
-    for (int k = from; k < 3 && !found; k++) { build(k); found = time_grid() < 0.4; if (found) build(k); }
-    if (!found) {
-      team_ = std::make_unique<Team>();
-      for (int k = from; k < 3 && !found; k++) { build(k); found = time_grid() < 0.6 || k == 2; if (found) build(k); }
+    // One thread on the finest grid if that is quick enough, else two threads on the finest grid that is.
+    build(0);
+    if (team_ || time_grid() > kOneThread) {
+      if (!team_) team_ = std::make_unique<Team>();
+      for (int k = 0; k < 3; k++) { build(k); if (k == 2 || time_grid() < kTwoThreads) break; }
     }
+    build(level_);
   }
+  job_ = std::make_unique<Job>(Job{e_->cylinder(0), 0, 0, 0, 0, {}});
   if (spark_mode_ == Spark::Thread) worker_ = std::thread([this] { spark_loop(); });
 }
 double Live::time_grid() {
@@ -51,28 +58,36 @@ double Live::time_grid() {
   return best;
 }
 Live::~Live() {
-  { std::lock_guard<std::mutex> l(job_mutex_); quit_ = true; }
-  job_cv_.notify_all();
-  if (worker_.joinable()) worker_.join();
+  if (worker_.joinable()) { job_state_ = kQuit; job_state_.notify_all(); worker_.join(); }
+  delete next_.load(); delete spent_.load();
 }
 
+std::unique_ptr<Engine> Live::make_engine(int level) const {
+  auto e = std::make_unique<Engine>(spec_, tab_, Calibration(), grid_for(level));
+  e->team = team_.get();
+  e->omega = 1.3 * spec_.idle_rpm * 2 * kPi / 60;  // the starter has just let go
+  e->spark_mode = Engine::SparkMode::Map;
+  e->spark_deg = 15;
+  return e;
+}
 void Live::build(int level) {
   level_ = level;
-  e_ = std::make_unique<Engine>(spec_, tab_, Calibration(), grid_for(level));
-  e_->team = team_.get();
-  e_->omega = 1.3 * spec_.idle_rpm * 2 * kPi / 60;  // the starter has just let go
-  e_->spark_mode = Engine::SparkMode::Map;
-  e_->spark_deg = 15;
+  e_ = make_engine(level);
   plate_ = 0; cut_ = 0;
   std::fill(&far_[0][0], &far_[0][0] + 2 * kFar, 0.0); far_i_ = 0;
   q_out_[0] = q_out_[1] = q_in_ = hp_x_ = hp_y_ = lp1_ = lp2_ = 0; turned_ = work_ = 0;
   idle_i_ = 0.8e-5 * spec_.displacement_m3() * 1e3;  // m2, near what idling takes
   ahead_.assign(kAhead, 0.f); ahead_i_ = 0; limit_gain_ = 1;
-  hold_ = 0; rate_ = 0; last_rpm_ = 1.3 * spec_.idle_rpm;
-  view_.cyl.resize(size_t(spec_.cylinders)); view_.name = spec_.name;
+  p_map_ = 0; hold_ = 0; rate_ = 0; last_rpm_ = 1.3 * spec_.idle_rpm;
+  for (auto& v : shot_) v.assign(size_t(spec_.cylinders), {});
 }
-
-void Live::set_speed(double r) { e_->omega = std::max(r, 250.0) * 2 * kPi / 60; last_rpm_ = r; plate_ = throttle; rpm = r; }
+bool Live::coarsen() {
+  delete spent_.exchange(nullptr);
+  if (level_ >= 2 || next_.load()) return false;
+  next_level_ = level_ + 1;
+  next_.store(make_engine(next_level_).release());
+  return true;
+}
 
 // ---- spark ----
 // A map by speed and manifold pressure, corrected all the time by the same search Solve uses: now and then a cylinder that
@@ -83,27 +98,29 @@ double Live::spark_guess(double rpm, double p) const {
 }
 void Live::solve_spark(const Job& j) {
   const auto a = std::chrono::steady_clock::now();
-  const SparkResult r = best_spark(*j.c, j.th0, j.evo, j.rpm, Calibration(), j.w, 1.5 * kDeg);
+  const SparkResult r = best_spark(j.c, j.th0, j.evo, j.rpm, Calibration(), j.w, 1.5 * kDeg);
   const double best = (2 * kPi - r.best) / kDeg, off = std::clamp(best - spark_guess(j.rpm, j.p), -25.0, 25.0), was = spark_offset_.load();
   spark_offset_.store(was + 0.5 * (off - was));
   spark_busy_s.store(spark_busy_s.load() + std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
 }
 void Live::spark_loop() {
   for (;;) {
-    std::unique_ptr<Job> j;
-    { std::unique_lock<std::mutex> l(job_mutex_); job_cv_.wait(l, [&] { return quit_ || job_; }); if (quit_) return; j = std::move(job_); }
-    solve_spark(*j);
+    job_state_.wait(kFree);
+    if (job_state_ == kQuit) return;
+    solve_spark(*job_);
+    int filled = kFilled;
+    job_state_.compare_exchange_strong(filled, kFree);
   }
 }
 void Live::offer_spark(int cyl) {
   since_spark_ = 0;
-  auto j = std::make_unique<Job>();
-  j->c = std::make_unique<Cylinder>(e_->cylinder(cyl));
-  j->th0 = e_->local_angle(cyl); j->evo = e_->evo_angle(); j->rpm = e_->crank_rpm(); j->p = e_->plenum_pressure(); j->w = e_->walls(cyl);
-  if (spark_mode_ == Spark::Inline) { solve_spark(*j); return; }
-  if (!worker_.joinable()) return;
-  std::unique_lock<std::mutex> l(job_mutex_, std::try_to_lock);  // the sound never waits
-  if (l.owns_lock() && !job_) { job_ = std::move(j); l.unlock(); job_cv_.notify_one(); }
+  if (spark_mode_ == Spark::Off || job_state_.load() != kFree || (spark_mode_ == Spark::Thread && !worker_.joinable())) return;
+  Job& j = *job_;
+  j.c = e_->cylinder(cyl);
+  j.th0 = e_->local_angle(cyl); j.evo = e_->evo_angle(); j.rpm = e_->crank_rpm(); j.p = p_map_; j.w = e_->walls(cyl);
+  if (spark_mode_ == Spark::Inline) { solve_spark(j); return; }
+  job_state_ = kFilled;
+  job_state_.notify_one();
 }
 
 // ---- driver, idle and limiter ----
@@ -127,7 +144,10 @@ void Live::control(double dt) {
   if (hold <= 0) { if (r > spec_.limit_rpm) cut_ = 1; else if (r < 0.98 * spec_.limit_rpm) cut_ = 0; } else cut_ = 0;
   e.fuel_on = cut_ == 0;
   limiting.store(cut_ != 0, std::memory_order_relaxed);
-  const double g = std::clamp(spark_guess(r, e.plenum_pressure()) + spark_offset_.load(std::memory_order_relaxed) + spark_trim, -10.0, 55.0);
+  // the map reads the manifold pressure as an engine computer does, averaged over 50 ms. Its ripple, read at whatever
+  // moment this runs, would shake the spark at frequencies that have nothing to do with the engine.
+  p_map_ += (p_map_ <= 0 ? 1.0 : dt / 0.05) * (e.plenum_pressure() - p_map_);
+  const double g = std::clamp(spark_guess(r, p_map_) + spark_offset_.load(std::memory_order_relaxed) + spark_trim, -10.0, 55.0);
   e.spark_deg = g;
   spark_deg.store(g, std::memory_order_relaxed);
 }
@@ -143,8 +163,9 @@ void Live::step_sample(double flow_out[2], double& flow_in) {
     e.step(h);
     const double net = e.gas_torque() - e.friction_torque();
     work_ += net * e.omega * h; turned_ += e.omega * h;
-    for (int j = 0; j < std::min(e.outlets(), 2); j++) flow_out[j] += e.outlet_flow(j) / sub;
-    flow_in += e.inlet_flow() / sub;
+    // each reading belongs to the middle of its step, so their mean belongs to the middle of the sample for any number of steps
+    for (int j = 0; j < std::min(e.outlets(), 2); j++) flow_out[j] += e.outlet_volume_flow(j) / sub;
+    flow_in += e.inlet_volume_flow() / sub;
     if (hold > 0) {
       const double pull = pull_rpm_s.load(std::memory_order_relaxed);
       if (hold_ <= 0 || pull <= 0) hold_ = hold;
@@ -160,11 +181,17 @@ void Live::step_sample(double flow_out[2], double& flow_in) {
 }
 
 void Live::generate(float* out, int n) {
+  flush_tiny_numbers();
+  if (Engine* n2 = next_.exchange(nullptr)) {  // a coarser grid has been prepared: carry on with it
+    n2->take_state(*e_);
+    spent_.store(e_.release());  // freed by whoever asks next, not here
+    e_.reset(n2); level_ = next_level_;
+  }
   const double dt = 1.0 / kRate;
   // high pass at 20 Hz: a loudspeaker can't make less, and the mean flow must not move it. Low pass at 9 kHz, two poles:
   // the grid carries little above that.
   const double hp = std::exp(-2 * kPi * 20 * dt), lp = 1 - std::exp(-2 * kPi * 9000 * dt);
-  const double scale = kRate / (4 * kPi * kFullScale_Pa), r2 = std::hypot(kTail_m, kTailApart_m);
+  const double scale = kAir_kg_m3 * kRate / (4 * kPi * kFullScale_Pa), r2 = std::hypot(kTail_m, kTailApart_m);
   static const int late2 = int((r2 - kTail_m) / kSound_m_s * kRate), late_in = int((kIntake_m - kTail_m) / kSound_m_s * kRate);
   double peak = 0;
   for (int i = 0; i < n; i++) {
@@ -196,16 +223,21 @@ void Live::generate(float* out, int n) {
   manifold_Pa.store(e_->plenum_pressure(), std::memory_order_relaxed);
   seconds.store(seconds.load(std::memory_order_relaxed) + n * dt, std::memory_order_relaxed);
   peak_out.store(std::max(peak, 0.995 * peak_out.load(std::memory_order_relaxed)), std::memory_order_relaxed);
-  std::unique_lock<std::mutex> l(view_mutex_, std::try_to_lock);
-  if (l.owns_lock()) {
-    const double S = spec_.stroke_mm * 1e-3;
-    for (int i = 0; i < spec_.cylinders; i++) {
-      const Cylinder& c = e_->cylinder(i);
-      auto& v = view_.cyl[size_t(i)];
-      v.drop = float(c.geometry().drop(e_->local_angle(i)) / S); v.p_bar = float(c.p / 1e5); v.T_K = float(c.two_zone ? c.T_b : c.T);
-      v.burned = float(c.burned_fraction()); v.lift_in = float(e_->intake_lift(i) / 0.012); v.lift_ex = float(e_->exhaust_lift(i) / 0.012); v.bank = spec_.bank[size_t(i)]; v.fire = c.two_zone;
-    }
-  }
+  draw();
 }
-void Live::view(LiveView& v) { std::lock_guard<std::mutex> l(view_mutex_); v = view_; }
+void Live::draw() {
+  const double S = spec_.stroke_mm * 1e-3;
+  for (int i = 0; i < spec_.cylinders; i++) {
+    const Cylinder& c = e_->cylinder(i);
+    auto& v = shot_[shot_w_][size_t(i)];
+    v.drop = float(c.geometry().drop(e_->local_angle(i)) / S); v.p_bar = float(c.p / 1e5); v.T_K = float(c.two_zone ? c.T_b : c.T);
+    v.burned = float(c.burned_fraction()); v.lift_in = float(e_->intake_lift(i) / 0.012); v.lift_ex = float(e_->exhaust_lift(i) / 0.012); v.bank = spec_.bank[size_t(i)]; v.fire = c.two_zone;
+  }
+  shot_w_ = shot_ready_.exchange(shot_w_ | kFresh) & 3;
+}
+void Live::view(LiveView& v) {
+  std::lock_guard<std::mutex> l(reader_mutex_);
+  if (shot_ready_.load() & kFresh) shot_r_ = shot_ready_.exchange(shot_r_) & 3;
+  v.cyl = shot_[shot_r_]; v.name = spec_.name;
+}
 }  // namespace rl

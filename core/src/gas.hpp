@@ -22,12 +22,12 @@ struct GasModel {
     double energy(double T) const { const double x = T * 1e-3; double s = c[kDeg]; for (int i = kDeg; i-- > 0;) s = s * x + c[i]; return s; }
     double cv(double T) const { const double x = T * 1e-3; double s = kDeg * c[kDeg]; for (int i = kDeg - 1; i > 0; i--) s = s * x + i * c[i]; return s * 1e-3; }
     double enthalpy(double T) const { return energy(T) + R * T; }
-    double T_from_energy(double u, double T) const {
-      for (int i = 0; i < 8; i++) { const double d = (u - energy(T)) / cv(T); T = std::clamp(T + d, 150.0, 4000.0); if (d < 1e-7 && d > -1e-7) break; }
+    double T_from_energy(double u, double T, double tol = 1e-7) const {
+      for (int i = 0; i < 8; i++) { const double d = (u - energy(T)) / cv(T); T = std::clamp(T + d, 150.0, 4000.0); if (d < tol && d > -tol) break; }
       return T;
     }
-    double T_from_enthalpy(double h, double T) const {
-      for (int i = 0; i < 8; i++) { const double d = (h - enthalpy(T)) / (cv(T) + R); T = std::clamp(T + d, 150.0, 4000.0); if (d < 1e-7 && d > -1e-7) break; }
+    double T_from_enthalpy(double h, double T, double tol = 1e-7) const {
+      for (int i = 0; i < 8; i++) { const double d = (h - enthalpy(T)) / (cv(T) + R); T = std::clamp(T + d, 150.0, 4000.0); if (d < tol && d > -tol) break; }
       return T;
     }
   };

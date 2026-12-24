@@ -31,7 +31,7 @@ Spectrum spectrum(const float* x, size_t have, double rate) {
   for (size_t i = 0; i < n / 2; i++) s.power[i] = std::norm(a[i]);
   return s;
 }
-std::vector<size_t> find_jumps(const std::vector<float>& x, double limit, double* worst) {
+std::vector<size_t> find_jumps(const std::vector<float>& x, double limit, double* worst, double* size_dB) {
   std::vector<size_t> at;
   if (worst) *worst = 0;
   if (x.size() < 9600) return at;
@@ -48,6 +48,7 @@ std::vector<size_t> find_jumps(const std::vector<float>& x, double limit, double
     for (size_t i = b; i < std::min(x.size(), b + 2400); i++) {
       if (r[i] < 1e-3 * peak) continue;
       if (worst) *worst = std::max(*worst, r[i] / mid);
+      if (size_dB && r[i] > limit * mid) *size_dB = std::max(*size_dB, 20 * std::log10(r[i] / peak));
       if (r[i] > limit * mid && (at.empty() || i - at.back() > 48)) at.push_back(i);
     }
   }
@@ -57,7 +58,7 @@ SoundCheck check_sound(const std::vector<float>& x, double rpm, double rate, dou
   SoundCheck c;
   for (float v : x) { c.peak = std::max(c.peak, double(std::fabs(v))); c.rms += double(v) * v; c.clipped += std::fabs(v) >= 0.9499f; }
   c.rms = std::sqrt(c.rms / double(std::max<size_t>(x.size(), 1)));
-  c.jumps = find_jumps(x, 40, &c.worst_jump).size();
+  c.jumps = find_jumps(x, 40, &c.worst_jump, &c.jump_dB).size();
   if (rpm <= 0 || x.size() < 48000) return c;
   const double f0 = 6 * rpm / deg;
   const Spectrum s = spectrum(x.data(), x.size(), rate);
@@ -66,7 +67,7 @@ SoundCheck check_sound(const std::vector<float>& x, double rpm, double rate, dou
     const double f = double(i) * s.df, k = f / f0, off = std::fabs(k - std::round(k)) * f0;
     if (off < 3 * s.df) { if (s.power[i] > top) { top = s.power[i]; c.loudest_Hz = f; } }
     else if (off > 5 * s.df && f > 0.75 * f0 && s.power[i] > mid) { mid = s.power[i]; c.between_Hz = f; }
-    if (f > f0 && std::fabs(off - 0.5 * f0) < 3 * s.df) fold = std::max(fold, s.power[i]);
+    if (f > f0 && std::fabs(off - 0.4 * f0) < 3 * s.df) fold = std::max(fold, s.power[i]);
   }
   c.between_dB = 10 * std::log10(std::max(mid, 1e-30) / std::max(top, 1e-30));
   c.folded_dB = 10 * std::log10(std::max(fold, 1e-30) / std::max(top, 1e-30));
@@ -86,5 +87,5 @@ std::vector<float> read_wav(const std::string& path) {
   fclose(f);
   return x;
 }
-double alias_speed(double rpm, double deg, double rate) { const double cycles = 6 * rpm / deg, k = std::floor(rate / cycles); return rate / (k + 0.5) * deg / 6; }
+double alias_speed(double rpm, double deg, double rate) { const double cycles = 6 * rpm / deg, k = std::floor(rate / cycles); return rate / (k + 0.4) * deg / 6; }
 }  // namespace rl

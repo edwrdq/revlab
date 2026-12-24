@@ -97,7 +97,7 @@ Chamber::Areas Chamber::at(double q, double drop) const {
 }
 
 // ---- cylinder ----
-Cylinder::Cylinder(const CrankGeometry& g, std::shared_ptr<const Chamber> ch, std::shared_ptr<const Tables> t) : g_(g), ch_(std::move(ch)), tab_(std::move(t)) {}
+Cylinder::Cylinder(const CrankGeometry& g, std::shared_ptr<const Chamber> ch, std::shared_ptr<const Tables> t) : g_(g), ch_(std::move(ch)), tab_(std::move(t)), bore_factor_(std::pow(g.bore_m, -0.2)) {}
 void Cylinder::set_gas(std::shared_ptr<const GasModel> gas) { gas_ = std::move(gas); }
 
 void Cylinder::fill(double th, double T0, double p0, double phi, double f, double mean_speed, double u_prime) {
@@ -186,16 +186,16 @@ bool Cylinder::fuel_burnable() const {
   return laminar_flame_speed(m[kFuel] / m[kAir] / kStoichFuelAir, std::max(T, 300.0), p, m[kBurned] / (m[0] + m[1] + m[2])) > 0.02;
 }
 
-double Cylinder::woschni(double Tm, double rpm, bool closed, const Calibration& c) const {
+double Cylinder::woschni(double Tm, double rpm, double open, const Calibration& c) const {
   // G. Woschni, SAE 670931, in the form of J. B. Heywood, Internal Combustion Engine Fundamentals, eq. 12.67 to 12.69.
   // Temperature exponent -0.55, which goes with the constant 3.26.
   const double Sp = g_.mean_piston_speed(rpm);
-  double w = (closed ? 2.28 : 6.18) * Sp;
-  if (closed && two_zone) {
+  double w = (open <= 0 ? 2.28 : open >= 1 ? 6.18 : 2.28 + (6.18 - 2.28) * open) * Sp;
+  if (open < 1 && two_zone) {
     const double p_mot = ref_p_ * std::exp(1.32 * std::log(ref_V_ / V));  // V: the chamber now
-    w += 3.24e-3 * g_.displacement() * ref_T_ / (ref_p_ * ref_V_) * std::max(0.0, p - p_mot);
+    w += (1 - std::max(open, 0.0)) * 3.24e-3 * g_.displacement() * ref_T_ / (ref_p_ * ref_V_) * std::max(0.0, p - p_mot);
   }
-  return c.wall_heat * 3.26 * std::pow(g_.bore_m, -0.2) * std::exp(0.8 * std::log(p * 1e-3 * w) - 0.55 * std::log(Tm));
+  return c.wall_heat * 3.26 * bore_factor_ * std::exp(0.8 * std::log(p * 1e-3 * w) - 0.55 * std::log(Tm));
 }
 
 // Mean flow energy K feeds turbulence energy k, which dissipates (Poulos and Heywood, SAE 830334).
@@ -223,16 +223,16 @@ void Cylinder::step(double th0, double th1, double dt, bool closed, const Inflow
     if (f > 1e-6) step_single(th0, spark, dt * f, true, in, c, w, rpm);
     spark_used = spark;
     ignite_now();
-    step_burning(spark, th1, dt * (1 - f), c, w, rpm);
+    step_burning(spark, th1, dt * (1 - f), 0, c, w, rpm);
     return;
   }
-  if (two_zone) step_burning(th0, th1, dt, c, w, rpm);
+  if (two_zone) step_burning(th0, th1, dt, in.open, c, w, rpm);
   else step_single(th0, th1, dt, closed, in, c, w, rpm);
 }
 
 void Cylinder::step_single(double, double th1, double dt, bool closed, const Inflow& in, const Calibration& c, const Walls& w, double rpm) {
   const double V1 = g_.chamber(th1), dV = V1 - V, M0 = chamber_mass();
-  const double h = woschni(T, rpm, closed, c), dr = g_.drop(th1);
+  const double h = woschni(T, rpm, in.open >= 0 ? in.open : closed ? 0 : 1, c), dr = g_.drop(th1);
   const double qh = h * ch_->head_area() * (T - w.head_K) * dt, qp = h * ch_->piston_area() * (T - w.piston_K) * dt, ql = h * ch_->liner_area(dr) * (T - w.liner_K) * dt;
   const double Q = qh + qp + ql;
   for (int l = 0; l < kLumps; l++) m[l] = std::max(m[l] + in.m[l], 0.0);
@@ -241,9 +241,9 @@ void Cylinder::step_single(double, double th1, double dt, bool closed, const Inf
   const double E = U - Q + in.H;
   double p1 = p * std::pow(V / V1, 1.35) * M / M0, T1 = T;
   for (int i = 0; i < 4; i++) {
-    T1 = mx.T_from_energy((E - 0.5 * (p + p1) * dV) / M, T1);
+    T1 = mx.T_from_energy((E - 0.5 * (p + p1) * dV) / M, T1, live ? 1e-3 : 1e-7);
     const double pn = M * mx.R * T1 / V1;
-    const bool done = std::fabs(pn - p1) < 1e-9 * pn;
+    const bool done = std::fabs(pn - p1) < (live ? 1e-7 : 1e-9) * pn;
     p1 = pn;
     if (done) break;
   }
@@ -279,7 +279,7 @@ void Cylinder::ignite_now() {
   cyc.fuel_kg = m[kFuel] + mcr[kFuel]; cyc.u_prime_spark = u_prime();
 }
 
-void Cylinder::step_burning(double, double th1, double dt, const Calibration& c, const Walls& w, double rpm) {
+void Cylinder::step_burning(double, double th1, double dt, double open, const Calibration& c, const Walls& w, double rpm) {
   const double M = M_, M_all = mass(), V1 = g_.chamber(th1), A = g_.area();
   const double m_u = M - m_b, v_u = mu_.R * T_u / p;
   // ---- burning ----
@@ -288,10 +288,20 @@ void Cylinder::step_burning(double, double th1, double dt, const Calibration& c,
   const double drop = (V + g_.crevice() - g_.clearance()) / A;
   double dm = 0;
   const double x0 = (m_b + burned_cr_) / M_all;
-  if (m_b == 0) dm = m_e;
+  if (m_b == 0) {
+    dm = m_e;
+    // The kernel grows for what is left of the step the spark falls in, over burned gas at the first guess of T_b. Without
+    // it the burn starts up to a step late, by a different amount each cycle.
+    if (live) {
+      const double V0 = m_e * v_u * T_b / T_u;
+      const double half = V0 + 0.5 * dt * (u + SL) * ch_->at(std::cbrt(std::min(1.0, V0 / V)), drop).flame;
+      m_e = std::min(M, m_e + ch_->at(std::cbrt(std::min(1.0, half / V)), drop).flame / v_u * (u + SL) * dt);
+    }
+  }
   else if (m_u > 0) {
     const double V_e = V_b + (m_e - m_b) * v_u;
-    const double Af = ch_->at(std::cbrt(std::min(1.0, V_e / V)), drop).flame;
+    double Af = ch_->at(std::cbrt(std::min(1.0, V_e / V)), drop).flame;
+    if (live) Af = ch_->at(std::cbrt(std::min(1.0, (V_e + 0.5 * dt * (u + SL) * Af) / V)), drop).flame;  // at mid step
     const double L = std::min(V / A, 0.5 * g_.bore_m), nu = viscosity_Pa_s(T_u) * v_u;
     const double lambda = std::min(std::sqrt(15 * nu * L / std::max(u, 1e-3)), L), tau = lambda / std::max(SL, 1e-6);
     const double held = m_e - m_b, decay = 1 - std::exp(-dt / tau);
@@ -303,7 +313,7 @@ void Cylinder::step_burning(double, double th1, double dt, const Calibration& c,
     m_e = std::max(m_e, m_b + dm);
   }
   // ---- wall heat, each zone to the wall it touches ----
-  const double h = woschni(T, rpm, true, c), al = ch_->liner_area(drop);
+  const double h = woschni(T, rpm, std::max(open, 0.0), c), al = ch_->liner_area(drop);
   const auto wet = ch_->at(std::cbrt(std::clamp(V_b / V, 0.0, 1.0)), drop);
   const double wl = std::min(wet.liner, al);
   const double qbh = h * wet.head * (T_b - w.head_K) * dt, qbp = h * wet.piston * (T_b - w.piston_K) * dt, qbl = h * wl * (T_b - w.liner_K) * dt;
@@ -314,13 +324,14 @@ void Cylinder::step_burning(double, double th1, double dt, const Calibration& c,
   const double Vsum = 0.5 * (V + V1);
   double p1 = p * std::pow(V / V1, 1.3), Tu1 = T_u, Tb1 = T_b, hu1 = h_u, Hb1 = H_b, Vb1 = V_b;
   BurnedTable::State bs{};
-  for (int i = 0; i < 16; i++) {
+  double lr0 = 0, lp0 = 0, power = 1.25;  // r falls as p1^(-1/power); a secant finds the power
+  for (int i = 0; i < 24; i++) {
     const double dp = p1 - p;
     double Vu_mid = 0;
     if (mu1 > 0) {
       const double vbar = 0.5 * (v_u + mu_.R * Tu1 / p1);
       hu1 = h_u + vbar * dp - Qu / mbar;
-      Tu1 = mu_.T_from_enthalpy(hu1, Tu1);
+      Tu1 = mu_.T_from_enthalpy(hu1, Tu1, live ? 1e-3 : 1e-7);
       Vu_mid = mu1 * vbar;
       Hb1 = H_b + (Vsum - Vu_mid) * dp + dm * h_u - Q + Qu * mu1 / mbar;
     } else {
@@ -331,13 +342,16 @@ void Cylinder::step_burning(double, double th1, double dt, const Calibration& c,
       bs = burned_.state(Tb1, p1);
       const double d = (hb - bs.u - bs.R * Tb1) / (bs.du_dT + bs.R + Tb1 * bs.dR_dT);
       Tb1 = std::clamp(Tb1 + d, 300.0, 4500.0);
-      if (std::fabs(d) < 1e-9 * Tb1) break;
+      if (std::fabs(d) < (live ? 1e-6 : 1e-9) * Tb1) break;
     }
     bs = burned_.state(Tb1, p1);
     Vb1 = mb1 * bs.R * Tb1 / p1;
     const double r = (Vb1 + mu1 * mu_.R * Tu1 / p1) / V1;
-    if (std::fabs(r - 1) < 1e-13) break;
-    p1 *= std::pow(r, 1.25);
+    if (std::fabs(r - 1) < (live ? 1e-8 : 1e-13)) break;
+    const double lr = std::log(r), lp = std::log(p1 / p);
+    if (i > 0 && lr != lr0) power = std::clamp(-(lp - lp0) / (lr - lr0), 0.8, 2.0);
+    lr0 = lr; lp0 = lp;
+    p1 *= std::exp(power * lr);
   }
   const double W = 0.5 * (p + p1) * (V1 - V);
   // ---- knock in the unburned zone ----
@@ -347,7 +361,7 @@ void Cylinder::step_burning(double, double th1, double dt, const Calibration& c,
   }
   turbulence(dt, mu1 > 0 && m_u > 0 ? (p1 / Tu1) / (p / T_u) : 1.0, 0, 0, c);
   // ---- NO in the burned zone ----
-  if (Tb1 > 1500) {
+  if (Tb1 > 1500 && !live) {  // the live engine shows no NO
     // Oxygen held in NO is missing from the radical pool: same as a slightly richer burned gas.
     double o[5], o2[5];
     burned_.radicals(Tb1, p1, o); burned_rich_.radicals(Tb1, p1, o2);

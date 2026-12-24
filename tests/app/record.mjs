@@ -7,8 +7,8 @@ import { App, note, root, sleep } from './driver.mjs';
 
 const dir = resolve(process.argv[2] ?? 'sounds/now'), only = process.argv.slice(3);
 mkdirSync(dir, { recursive: true });
-// folded harmonics fall half way between the true ones at these speeds
-const aliasSpeed = (rpm, deg) => { const c = 6 * rpm / deg, k = Math.floor(48000 / c); return 48000 / (k + 0.5) * deg / 6; };
+// folded harmonics fall 0.4 of the way between the true ones at these speeds
+const aliasSpeed = (rpm, deg) => { const c = 6 * rpm / deg, k = Math.floor(48000 / c); return 48000 / (k + 0.4) * deg / 6; };
 const app = await App.start();
 const engine = () => app.run('const s = await revlab.state(); return { ...s.engine, audio: s.audio };');
 const cmd = (l) => app.run('return revlab.command(args[0])', l);

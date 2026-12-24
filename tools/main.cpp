@@ -6,6 +6,7 @@
 #include <string>
 #include "app.hpp"
 #include "engine.hpp"
+#include "prompt.hpp"
 #include "scenes.hpp"
 #include "sound_check.hpp"
 #include "tables.hpp"
@@ -16,6 +17,7 @@ static int usage() {
   fprintf(stderr, "usage: revlab-tool <command>\n"
                   "  calc <x>                  the self test number\n"
                   "  sweep <engine.json> [from to step]   full-load power and torque\n"
+                  "  fingerprint [engine.json...]  solved numbers at full precision, to compare two versions of the code\n"
                   "  solve <engine.json> <rpm> [throttle]  one speed, solved until cycles repeat\n"
                   "  wav <engine.json> <idle|rev|limiter|pull> <out.wav>   the live engine's sound\n"
                   "  live <engine.json> [rpm]  speed of the live engine on this computer\n"
@@ -50,6 +52,17 @@ int main(int argc, char** argv) {
       printf("%.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
       return 0;
     }
+    if (c == "fingerprint") {
+      const auto t = std::make_shared<const rl::Tables>(rl::Tables::load(std::string(REVLAB_ROOT) + "/data/tables.bin"));
+      std::vector<std::string> f(argv + 2, argv + argc);
+      if (f.empty()) for (const char* id : {"k20a2", "single", "inline6", "flat4", "v8", "v12"}) f.push_back(std::string(REVLAB_ROOT) + "/data/engines/" + id + ".json");
+      for (auto& x : f) {
+        const rl::EngineSpec s = rl::EngineSpec::load(x);
+        const auto r = rl::sweep(s, t, rl::Calibration(), {2000, 4000, 6000}, 4);
+        for (auto& e : r) printf("%s %.0f torque %.12g ve %.12g pmax %.12g Texh %.12g NO %.12g spark %.12g residual %.12g\n", s.id.c_str(), e.rpm, e.torque_Nm, e.ve, e.p_max_Pa, e.T_exhaust_K, e.NO_ppm, e.spark_deg, e.residual);
+      }
+      return 0;
+    }
     if ((c == "solve" && argc > 3) || (c == "wav" && argc > 4) || (c == "live" && argc > 2)) {
       const rl::EngineSpec s = rl::EngineSpec::load(argv[2]);
       const auto t = std::make_shared<const rl::Tables>(rl::Tables::load(std::string(REVLAB_ROOT) + "/data/tables.bin"));
@@ -68,14 +81,16 @@ int main(int argc, char** argv) {
         for (float v : q.sound) hi = std::max(hi, double(std::fabs(v)));
         printf("%s: %.1f s, loudest sample %.2f of full scale\n", argv[4], double(q.sound.size()) / rl::Live::kRate, hi);
       } else {
-        for (int g = 0; g < 3; g++) {
-          rl::Live e(s, t, rl::Live::Spark::Thread, g);
+        rl::run_promptly();  // as the sound thread
+        for (int k = 0; k < 6; k++) {
+          const int g = k % 3;
+          rl::Live e(s, t, rl::Live::Spark::Thread, g, 1 + k / 3);
           e.throttle = 1; e.hold_rpm = argc > 3 ? atof(argv[3]) : s.limit_rpm;
           std::vector<float> b(96);
           for (int k = 0; k < 250; k++) e.generate(b.data(), 96);
           const auto a = std::chrono::steady_clock::now();
           for (int k = 0; k < 500; k++) e.generate(b.data(), 96);
-          printf("grid %d: %d cells, %.0f%% of one core at %.0f rpm\n", g, e.cells(), 100 * std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(), e.rpm.load());
+          printf("grid %d, %d gas thread%s: %d cells, %.0f%% of real time at %.0f rpm\n", g, 1 + k / 3, k / 3 ? "s" : "", e.cells(), 100 * std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(), e.rpm.load());
         }
       }
       return 0;
@@ -83,7 +98,7 @@ int main(int argc, char** argv) {
     if (c == "listen" && argc > 2) {
       const auto x = rl::read_wav(argv[2]);
       const auto q = rl::check_sound(x, argc > 3 ? atof(argv[3]) : 0);
-      printf("%.1f s  peak %.3f  rms %.3f  clipped %zu  jumps %zu (worst %.0f)", double(x.size()) / 48000, q.peak, q.rms, q.clipped, q.jumps, q.worst_jump);
+      printf("%.1f s  peak %.3f  rms %.3f  clipped %zu  jumps %zu (worst %.0f times the usual, %.0f dB)", double(x.size()) / 48000, q.peak, q.rms, q.clipped, q.jumps, q.worst_jump, q.jump_dB);
       if (argc > 3) printf("  between harmonics %.1f dB at %.0f Hz (loudest %.0f Hz)  folded %.1f dB  cycle to cycle %.6f", q.between_dB, q.between_Hz, q.loudest_Hz, q.folded_dB, q.same_cycle);
       printf("\n");
       return 0;
