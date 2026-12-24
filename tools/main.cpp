@@ -7,6 +7,7 @@
 #include "app.hpp"
 #include "engine.hpp"
 #include "scenes.hpp"
+#include "sound_check.hpp"
 #include "tables.hpp"
 #include <chrono>
 #include <vector>
@@ -18,6 +19,7 @@ static int usage() {
                   "  solve <engine.json> <rpm> [throttle]  one speed, solved until cycles repeat\n"
                   "  wav <engine.json> <idle|rev|limiter|pull> <out.wav>   the live engine's sound\n"
                   "  live <engine.json> [rpm]  speed of the live engine on this computer\n"
+                  "  listen <file.wav> [rpm]   faults in a recording; with a steady speed also aliasing\n"
                   "  tables [out.bin]          solve the chemistry tables again\n"
                   "  frame <out.ppm> [w h]     write a viewport image\n");
   return 2;
@@ -76,6 +78,14 @@ int main(int argc, char** argv) {
           printf("grid %d: %d cells, %.0f%% of one core at %.0f rpm\n", g, e.cells(), 100 * std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(), e.rpm.load());
         }
       }
+      return 0;
+    }
+    if (c == "listen" && argc > 2) {
+      const auto x = rl::read_wav(argv[2]);
+      const auto q = rl::check_sound(x, argc > 3 ? atof(argv[3]) : 0);
+      printf("%.1f s  peak %.3f  rms %.3f  clipped %zu  jumps %zu (worst %.0f)", double(x.size()) / 48000, q.peak, q.rms, q.clipped, q.jumps, q.worst_jump);
+      if (argc > 3) printf("  between harmonics %.1f dB at %.0f Hz (loudest %.0f Hz)  folded %.1f dB  cycle to cycle %.6f", q.between_dB, q.between_Hz, q.loudest_Hz, q.folded_dB, q.same_cycle);
+      printf("\n");
       return 0;
     }
     if (c == "tables") {

@@ -35,6 +35,14 @@ void AudioOut::callback(float* out, uint32_t n) {
     out[i] = ring_[(t + i) & (kRing - 1)] * gain_;
   }
   if (m < n) { std::fill(out + m, out + n, 0.f); underruns.fetch_add(1, std::memory_order_relaxed); }
+  trace_users_.fetch_add(1);
+  if (tracing_.load()) {
+    const size_t at = trace_n_.load(std::memory_order_relaxed), k = std::min(size_t(n), trace_.sound.size() - at);
+    for (size_t i = 0; i < k; i++) trace_.sound[at + i] = i < m ? ring_[(t + i) & (kRing - 1)] : 0.f;
+    if (m < n) { const size_t g = trace_gaps_.fetch_add(1, std::memory_order_relaxed); if (g < trace_.gap_at.size()) trace_.gap_at[g] = uint32_t(at + m); }
+    trace_n_.store(at + k, std::memory_order_relaxed);
+  }
+  trace_users_.fetch_sub(1);
   tail_.store(t + m, std::memory_order_release);
   frames_played.fetch_add(m, std::memory_order_relaxed);
 }
@@ -51,11 +59,36 @@ void AudioOut::run() {
     }
     const auto a = clk::now();
     gen_(buf, kBlock);
-    generator_busy_s.store(generator_busy_s.load() + std::chrono::duration<double>(clk::now() - a).count());
+    const double took = std::chrono::duration<double>(clk::now() - a).count();
+    generator_busy_s.store(generator_busy_s.load() + took);
+    trace_users_.fetch_add(1);
+    if (tracing_.load()) {
+      const size_t b = trace_blocks_.load(std::memory_order_relaxed);
+      if (b < trace_.block_ms.size()) { trace_.block_ms[b] = float(1e3 * took); trace_.fill_ms[b] = float(1e3 * double(h - tail_.load(std::memory_order_relaxed)) / kRate); trace_blocks_.store(b + 1, std::memory_order_relaxed); }
+    }
+    trace_users_.fetch_sub(1);
     for (int i = 0; i < kBlock; i++) ring_[(h + uint64_t(i)) & (kRing - 1)] = buf[i];
     head_.store(h + kBlock, std::memory_order_release);
     frames_made.fetch_add(kBlock, std::memory_order_relaxed);
   }
+}
+
+void AudioOut::trace_start(double seconds) {
+  trace_stop();
+  trace_.sound.assign(size_t(seconds * kRate), 0.f);
+  trace_.block_ms.assign(size_t(seconds * kRate / kBlock) + 64, 0.f); trace_.fill_ms = trace_.block_ms;
+  trace_.gap_at.assign(4096, 0);
+  trace_n_ = trace_blocks_ = trace_gaps_ = 0;
+  tracing_ = true;
+}
+AudioOut::Trace AudioOut::trace_stop() {
+  tracing_ = false;
+  while (trace_users_.load()) std::this_thread::yield();  // a few microseconds at most; the sound threads never wait
+  Trace r = std::move(trace_);
+  trace_ = Trace();
+  r.sound.resize(std::min(r.sound.size(), trace_n_.load())); r.block_ms.resize(std::min(r.block_ms.size(), trace_blocks_.load())); r.fill_ms.resize(r.block_ms.size());
+  r.gaps = trace_gaps_; r.gap_at.resize(std::min(r.gap_at.size(), size_t(r.gaps)));
+  return r;
 }
 
 bool AudioOut::start(Generator g, bool null_device) {

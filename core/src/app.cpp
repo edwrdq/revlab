@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
+#include <algorithm>
+#include "scenes.hpp"
 
 namespace rl {
 static double now_s() {
@@ -101,6 +103,23 @@ Json App::command(const std::string& line) {
     else if (c == "hold") { live_->pull_rpm_s = 0; live_->hold_rpm = v > 0 ? std::min(std::max(v, 500.0), spec_.limit_rpm) : 0; }
     else { live_->throttle = 1; live_->pull_rpm_s = (spec_.limit_rpm - 1500) / 10; live_->hold_rpm = 1500; }
     return r.set(c, v);
+  }
+  if (c == "record") {  // record <seconds>, then: record stop <path without ending>. Writes a wav and a csv of block times
+    std::string a, path;
+    in >> a;
+    if (a != "stop") { const double n = atof(a.c_str()); if (n <= 0 || n > 900) return r.set("error", "record needs 1 to 900 seconds"); audio_.trace_start(n); return r.set("record", n); }
+    std::getline(in >> std::ws, path);
+    const AudioOut::Trace t = audio_.trace_stop();
+    std::vector<float> ms = t.block_ms;
+    std::sort(ms.begin(), ms.end());
+    auto pct = [&](double q) { return ms.empty() ? 0.0 : double(ms[size_t(q * double(ms.size() - 1))]); };
+    double sum = 0, low = 1e9; for (float v : ms) sum += v; for (float v : t.fill_ms) low = std::min(low, double(v));
+    if (!path.empty()) {
+      write_wav(path + ".wav", t.sound);
+      if (FILE* f = fopen((path + ".csv").c_str(), "w")) { fprintf(f, "block_ms,ring_ms\n"); for (size_t i = 0; i < t.block_ms.size(); i++) fprintf(f, "%.4f,%.2f\n", double(t.block_ms[i]), double(t.fill_ms[i])); fclose(f); }
+    }
+    return r.set("seconds", double(t.sound.size()) / AudioOut::kRate).set("gaps", double(t.gaps)).set("blocks", double(ms.size())).set("block_ms", 1e3 * AudioOut::kBlock / AudioOut::kRate)
+            .set("mean_ms", ms.empty() ? 0.0 : sum / double(ms.size())).set("p50_ms", pct(0.5)).set("p99_ms", pct(0.99)).set("max_ms", pct(1)).set("ring_low_ms", ms.empty() ? 0.0 : low);
   }
   if (c == "engines") {
     Json list = Json::array();

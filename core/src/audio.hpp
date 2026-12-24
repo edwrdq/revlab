@@ -32,6 +32,16 @@ class AudioOut {
 
   void callback(float* out, uint32_t n);  // called by the device only
 
+  // A recording of what the device was given, before the volume, and of what each block cost. Everything is allocated by
+  // trace_start; the two sound threads only write into it. A gap is recorded as the zeros the device got.
+  struct Trace {
+    std::vector<float> sound, block_ms, fill_ms;  // fill: sound left in the ring as each block was begun
+    std::vector<uint32_t> gap_at;                 // samples into the recording
+    uint64_t gaps = 0;
+  };
+  void trace_start(double seconds);
+  Trace trace_stop();  // also ends the recording
+
  private:
   void run();
   struct Impl;
@@ -42,5 +52,9 @@ class AudioOut {
   std::atomic<bool> running_{false}, primed_{false};
   std::thread thread_;
   float gain_ = 0;
+  Trace trace_;
+  std::atomic<bool> tracing_{false};
+  std::atomic<int> trace_users_{0};
+  std::atomic<size_t> trace_n_{0}, trace_blocks_{0}, trace_gaps_{0};
 };
 }  // namespace rl
