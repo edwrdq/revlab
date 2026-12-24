@@ -74,8 +74,10 @@ fn pick_file(app: tauri::AppHandle, save_as: Option<String>) -> Option<String> {
     p.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
 }
 
+// src-tauri/target/release/revlab -> data. Found from where the program is, so that no path of this computer goes into it.
 fn dev_data() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data")
+    let exe = std::env::current_exe().and_then(|e| e.canonicalize()).unwrap_or_default();
+    exe.ancestors().nth(4).map(|r| r.join("data")).unwrap_or_default()
 }
 
 fn main() {

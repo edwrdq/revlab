@@ -2,25 +2,46 @@
 
 Read this first, then `git log`.
 
-## Listen
+## Run
 ```
-./check.sh 0                          # once: builds everything (about a minute of sound test included)
-./src-tauri/target/release/revlab     # opens the window
+npm --prefix ui ci && npm --prefix ui run build
+cargo build --release --manifest-path src-tauri/Cargo.toml     # needs CMake: on PATH, or its path in $CMAKE
+./src-tauri/target/release/revlab
 ```
-If CMake isn't installed: `sudo pacman -S cmake`, or put a copy in `.toolchain/cmake`.
+On this computer CMake is in `.toolchain/cmake/bin/cmake`. `./check.sh 0` finds it by itself and builds everything too.
 
-In the window: pick an engine, press **Start engine**, hold **Space** (or the big button) for full throttle. The slider sets a part throttle. **Full pull** runs from 1500 rpm to the limiter in 10 seconds. Volume starts at 40%.
+In the window: choose an engine under **Example engines**, press **Sound off** to turn the sound on, hold **Hold to rev** or the space bar. `PULL` in the command line runs a full pull, `HOLD,6000` holds a speed, `THROTTLE,30` a part throttle. **Solve** gives the curves and fields. **Solid model** shows the engine. `HELP` lists everything. More in `README.md`.
 
-Sound files instead: `./build/revlab-tool wav data/engines/k20a2.json pull pull.wav`, with `idle`, `rev`, `limiter` or `pull`.
+## Listen to files
+Not in git. In `sounds/` on this computer:
+
+| | Files |
+|---|---|
+| V8 before | `sounds/before/v8-{idle,mid,redline,lift}.wav`, on a busy computer `sounds/before-busy/v8-*.wav` |
+| V8 after | `sounds/after/v8-{idle,mid,redline,lift}.wav` |
+| V12 before | `sounds/before/v12-{idle,mid,redline,lift}.wav`, on a busy computer `sounds/before-busy/v12-*.wav` |
+| V12 after | `sounds/after/v12-{idle,mid,redline,lift}.wav` |
+| Other piston engines | the same folders: `k20a2`, `f20c`, `single`, `inline6`, `flat4` |
+| Rotaries | `sounds/rotary/<engine>-{idle,slow,pull,lift}.wav` for `renesis_hp`, `renesis_std`, `rew13b`, `rotor1`, `rotor2_bridge`, `rotor2_peripheral`, `rotor3`, `rotor4` |
+
+The three port types on two rotors are `renesis_std` (side), `rotor2_bridge` and `rotor2_peripheral`. All "after" and rotary files are from 2026-12-24, after part 2.
+
+Make them again: `node tests/app/record.mjs sounds/after v8 v12` through the window, or `./build/revlab-tool wav data/engines/<engine>.json <idle|rev|slow|limiter|pull|lift> <out.wav>`. The ones from before need commit `5c62fa1`.
 
 ## Now
-Part 1 (stages 0 to 7) is built. Stages 0, 1, 2, 3, 4 and 7 pass. **Stages 5 and 6 each have one failing test**, written up in `BLOCKED.md`:
-- Stage 5: a longer header should lower the torque peak by 100 rpm; it rises by 18.
-- Stage 6: blind F20C power is 198.2 hp, the lower limit is 204.
+All stages are built: part 1 (0 to 7), rotary (R0 to R4) and part 2 (8 to 13). **Seven tests fail** and are left failing, with what was tried in `BLOCKED.md`:
 
-Every other part 1 item in `BUILD_PROMPT.md` was checked against the code on 2026-12-24 and is in place. The quick suite takes 277 s, `--long` about 17 minutes.
+| Stage | Measured | Limit |
+|---|---|---|
+| 5: longer header lowers the torque peak | up by 18 rpm | down by 100 |
+| 6: F20C blind, power | 198.2 hp | 204 |
+| 7: cross-plane over flat-plane V8, half orders | 16.5 dB | 20 |
+| 7: throttle to sound, 4 rotors | 66.0 ms | 50 |
+| R3: Renesis High Power, torque | 141.5 lb-ft | 143.1 |
+| R4: pulse rate, 1 rotor at 4,000 rpm | third harmonic loudest | first |
+| 13: the two Renesis versions sound different | 0.93 dB | 2 |
 
-Next: the user listens. Then part 2, stage 8.
+`./check.sh` takes about 25 minutes, more than the 5 the brief asks for. `./check.sh <stage>` is the quick way. The long tests need a quiet computer: with other programs busy, the V12's load has gone over its 60% (61.1% once) and the K20A2 has had underruns (23 in 10 minutes once).
 
 ## Measured
 Machine: i7-13620H, 16 threads, 32 GB, NVIDIA RTX 4070 Mobile and Intel UHD, KDE Plasma on Wayland, WebKitGTK 2.54.4.
@@ -72,15 +93,6 @@ Both K20A2 peak speeds pass by about 0.1% of power or torque: its curves are nea
 - Throttle to sound, limit 50: V12 30.2 ms, Renesis 49.9, **4 rotors 66.0, fails** (`BLOCKED.md`, 6).
 - Wall loss 0.89 to 1.12 of Kirchhoff's law. Open end within 0.04 of Levine and Schwinger.
 
-### Sound files
-Not in git. Make them with `node tests/app/record.mjs <folder>`; the ones from before need commit `5c62fa1`.
-- Before: `sounds/before/v8-{idle,mid,redline,lift}.wav`, `sounds/before/v12-{idle,mid,redline,lift}.wav`, and with a busy computer in `sounds/before-busy/`
-- After: the same names in `sounds/after/`
-
-Rotaries: `sounds/rotary/<engine>-{idle,slow,pull,lift}.wav` for `rotor1`, `renesis_hp`, `renesis_std`, `rotor2_bridge`, `rotor2_peripheral`, `rotor3` and `rotor4`. The three port types on two rotors are `renesis_std` (side), `rotor2_bridge` and `rotor2_peripheral`. Make them again with `./build/revlab-tool wav data/engines/<engine>.json <idle|slow|pull|lift> <out.wav>`.
-
-To listen in the app: start it (above), choose an engine from the list, press Run, and move the throttle.
-
 ### Rotary, R0 to R4
 | | Measured | Target | Limits | |
 |---|---|---|---|---|
@@ -94,5 +106,13 @@ To listen in the app: start it (above), choose an engine from the list, press Ru
 - Pulse rate exact in 7 of 8 cases. **1 rotor at 4000 rpm fails**: its third harmonic is loudest by 0.6 dB (`BLOCKED.md`, 5).
 - A worn flank adds 66 dB at a third of shaft speed. A peripheral exhaust port raises the pressure 1.2 times as fast as a side port.
 - At idle, side, bridge and peripheral intakes hold 37, 40 and 39% residual gas, and vary by 19, 110 and 384% from cycle to cycle. The bridge and peripheral engines lope because of it.
+
+### Part 2, stages 8 to 13
+- **8, maps and knock:** fuel and ignition maps, trace knock at the limit, damage from heavy knock that you hear and that lowers power.
+- **9, turbo:** compressor map within 0.75% of measured points, surge and choke. **13B-REW, blind:** 265.9 hp at 6,500 rpm (255), 222.7 lb-ft at 5,000 (217). Its own peaks: 271.0 hp at 7,000, 230.1 lb-ft at 5,500. Reported only, no limit.
+- **10, fields:** see `docs/FIELDS.md`. One cylinder in under a minute.
+- **11, window:** curves of a 2 L four in 8 s, fields 23 s more. On a busy computer with sound on, 76 to 80 s in all. No underruns during Solve, 60 fps.
+- **12, rendered block:** 190 engines looked at (presets, corners of the allowed sizes, every layout, turbos): all bodies closed, no two run through each other, headers and runners as long as the model says within 0.003%. V12: 93,840 triangles, 8 ms a frame. Ray-traced still 7 s.
+- **13:** all 15 presets solve, rev and render. The `.deb`, laid over `/usr` in a private view, and the AppImage both start, play, solve, render and save. **Windows and macOS are untested.**
 
 Memory stays far below 2 GB.

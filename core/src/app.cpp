@@ -22,6 +22,7 @@ static std::string upper(std::string s) { for (char& c : s) c = char(toupper(c))
 
 App::App(std::string d) : data_dir_(std::move(d)), job_([this](const std::string& t, bool bad) { say(t, bad); }) {
   saved_ = model_.to_file(); code_ = model_.code(); fresh_parts();
+  shape_ = std::make_shared<const SectionShape>(model_.spec()); shape_code_ = code_;  // 15 ms, so that the first picture isn't empty
   say("  This is " + model_.spec().title() + ". Change it on the left or type a command. HELP lists them.");
 }
 App::~App() {
@@ -289,7 +290,7 @@ Json App::command(const std::string& line) {
   auto rest = [&] { std::string t; std::getline(in >> std::ws, t); return t; };
   if (c == "run" || c == "do") { run(rest(), c == "run"); return r.set("code", code_); }  // typed, or done with the mouse
   if (c == "solid") return solid(rest());
-  if (c == "hello") { if (!shape_ && !want_build_) want_build(0); return r.set("engine", model_.spec().title()); }
+  if (c == "hello") { if (!live_ && !building_ && !want_build_) want_build(0); return r.set("engine", model_.spec().title()); }
   if (c == "form") return form().set("rev", form_rev_);
   if (c == "log") {
     std::lock_guard<std::mutex> l(log_mutex_);

@@ -12,3 +12,7 @@
 /ROTARY.md
 # sounds to listen to, written by the tool and the window tests
 /sounds/
+# packages
+/packaging/arch/pkg/
+/packaging/arch/src/
+/packaging/arch/*.pkg.tar.*

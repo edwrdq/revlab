@@ -1,0 +1,16 @@
+# Packs what `cargo tauri build` made for pacman. Run scripts/package.sh, which builds first and then calls makepkg here.
+pkgname=revlab
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Engine simulator for petrol piston and rotary engines"
+arch=(x86_64)
+license=(MIT)
+depends=(webkit2gtk-4.1 gtk3 gcc-libs)
+optdepends=('libpulse: sound through PulseAudio or PipeWire' 'alsa-lib: sound through ALSA')
+options=(!strip !debug)
+
+package() {
+  local deb="$startdir/../../src-tauri/target/release/bundle/deb/revlab_${pkgver}_amd64.deb"
+  bsdtar -xOf "$deb" data.tar.gz | bsdtar -xzf - -C "$pkgdir"
+  chmod -R u=rwX,go=rX "$pkgdir"
+}

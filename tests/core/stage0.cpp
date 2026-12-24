@@ -19,6 +19,7 @@ TEST(0, "C interface") {
   check_max("number through the C interface, relative error", worst, 1e-12);
   const size_t full = rl_command(e, "no such command", b, 8);
   check_true("a reply that doesn't fit is cut and terminated", full > 8 && strlen(b) == 7);
+  rl_command(e, "view test", b, sizeof b);  // the moving mesh of stage 0; the window opens with the engine since stage 11
   std::vector<uint8_t> px(768 + 720 * 540);
   check_true("frame size", rl_frame(e, 720, 540, px.data(), px.size()) == px.size());
   int used = 0; bool seen[256] = {};

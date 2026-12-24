@@ -1,6 +1,6 @@
 # Blocked
 
-Three tests fail. All are left failing, with their limits unchanged.
+Seven tests fail. All are left failing, with their limits unchanged.
 
 ## 1. Stage 6: F20C blind, peak power
 
@@ -86,3 +86,14 @@ Neither was used. A lower heat range or a longer runner would pass the test, but
 3. One change at a time, eight openings each, slowest in the engine: idle set to 1800, 2000, 2500 rpm: 22, 25, 24 ms. Twice the inertia 42, runners half as long 24, side ports 25. None makes it certain: now and then the first fresh charge does not burn, and the sound changes one chamber later.
 
 **Best explanation.** It is the engine, not the sound path. The idle speed stays at 1,500 rpm: a tuning course gives about that for heavily ported 13Bs (https://www.hpacademy.com/courses/practical-standalone-tuning/adaptronic-step-6-idle-tuning/). Changing it, or the four moments the test picks, would pass by choosing the answer.
+
+## 7. Stage 13: the two Renesis versions sound alike
+
+**0.93 dB apart against a limit of 2.** The test compares every pair of presets in third octaves, at idle and at 4,000 rpm, full throttle. The next closest pair, inline-6 and V12, is 2.99 dB apart. All others are above 4.7.
+
+1. Another speed, same measure: 0.85, 0.53, 0.66, 1.34, 1.24, 0.98 and 2.20 dB at 2000 to 8000 rpm in steps of 1000.
+2. A finer measure, harmonic by harmonic (60 of them): 1.02, 0.62, 1.09, 1.40, 1.18, 0.95 and 2.56 dB at the same speeds.
+3. Two copies of the same High Power engine, with other small differences between chambers and cycles: 0.93 dB at idle, 0.81 at 4,000 rpm. So up to there the two versions differ no more than two cars of one version.
+4. Each at its own redline, 9,000 and 7,500 rpm: 10.4 dB.
+
+**Best explanation.** The result is right and the test asks for too much here. The two share rotor, housings, exhaust and pipes. They differ in port timings by a few degrees, and in a third pair of ports that opens at 6,500 rpm. The limit was set before the first run and stays. The brief's own six presets (single, inline-4, inline-6, flat-4, V8, V12) pass.

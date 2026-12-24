@@ -3,7 +3,7 @@
   "productName": "revlab",
   "version": "0.1.0",
   "identifier": "app.revlab.desktop",
-  "build": { "frontendDist": "../ui/dist" },
+  "build": { "frontendDist": "../ui/dist", "beforeBuildCommand": { "cwd": "../ui", "script": "npm ci --no-fund --no-audit && npm run build" } },
   "app": {
     "withGlobalTauri": true,
     "windows": [
@@ -13,5 +13,5 @@
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
-  "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png"], "resources": { "../data/engines": "data/engines", "../data/tables.bin": "data/tables.bin" } }
+  "bundle": { "active": true, "targets": "all", "category": "Education", "shortDescription": "Engine simulator", "longDescription": "Simulates petrol piston and rotary engines: power, gas fields, metal and the sound they make.", "icon": ["icons/icon.png"], "resources": { "../data/engines": "data/engines", "../data/tables.bin": "data/tables.bin" } }
 }

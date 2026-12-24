@@ -126,6 +126,8 @@ Full scale is 25 Pa (it was 14).
 | v12 | redline | 8200 | 0 | 50% | 69% | 83% | 16 ms | 0 | 0 |
 | v12 | lift | 899 | 0 | 57% | 85% | 101% | 16 ms | 0 | 0 |
 
+**Repeated after the rotaries and part 2**, with the ring at 16 ms instead of 25 and the new window, music playing and a browser open: V8 38 to 41% at all four states, V12 55 to 61%, all others at most 43%. No gaps and no clipping in any of the 28 recordings, at least 7.5 ms left in the ring, 60 fps.
+
 **V12, share of energy at multiples of one bank's firing rate** (it was 95.6% at 4100 rpm and 100% at 8200, on the old grid):
 
 | rpm, full throttle | All cylinders alike | As the app plays it |
