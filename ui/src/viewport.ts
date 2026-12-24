@@ -13,6 +13,8 @@ export class Viewport {
   private out: Uint32Array;
   private readonly lut = new Uint32Array(256);
 
+  solid = false;                                 // the rendered view is 540 lines high at most, and scaled up
+
   constructor(private readonly box: HTMLElement, private readonly canvas: HTMLCanvasElement, private readonly over: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('no 2D canvas');
@@ -23,7 +25,8 @@ export class Viewport {
   reset(): void { Object.assign(this.stats, { frames: 0, transfer_ms: 0, draw_ms: 0, since_ms: performance.now() }); }
 
   private fit(): void {
-    const w = Math.max(64, Math.min(2000, this.box.clientWidth)), h = Math.max(64, Math.min(1400, this.box.clientHeight));
+    let w = Math.max(64, Math.min(2000, this.box.clientWidth)), h = Math.max(64, Math.min(1400, this.box.clientHeight));
+    if (this.solid && h > 540) { w = Math.round(w * 540 / h); h = 540; }
     if (w === this.canvas.width && h === this.canvas.height) return;
     this.canvas.width = w; this.canvas.height = h;
     this.image = this.ctx.createImageData(w, h);
@@ -51,6 +54,9 @@ export class Viewport {
     void loop();
   }
 
+  // Where on the drawn picture the mouse is.
+  pixel(e: MouseEvent): [number, number] { const r = this.canvas.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * this.canvas.width), Math.floor((e.clientY - r.top) / r.height * this.canvas.height)]; }
+
   words(s: State): void {
     const v = s.view, w = this.box.clientWidth, h = this.box.clientHeight, d = Math.min(2, devicePixelRatio || 1);
     if (this.over.width !== Math.round(w * d) || this.over.height !== Math.round(h * d)) { this.over.width = Math.round(w * d); this.over.height = Math.round(h * d); }
@@ -72,12 +78,13 @@ export class Viewport {
     g.textAlign = 'center';
     const kx = v.w ? w / v.w : 1, ky = v.h ? h / v.h : 1;
     for (const l of v.labels) g.fillText(l.t, l.x * kx, l.y * ky);
-    const ax = 30, ay = h - 30;
-    for (const [n, dx, dy, c] of [['X', 30, 0, '#ff4040'], ['Y', 0, -30, '#30e030'], ['Z', -13, 12, '#50a0ff']] as const) {
+    const ax = v.solid ? 44 : 30, ay = h - ax;
+    const a = v.solid?.axes ?? [1, 0, 0, 1, -0.43, -0.4];
+    for (const [n, dx, dy, c] of [['X', 30 * a[0]!, -30 * a[1]!, '#ff4040'], ['Y', 30 * a[2]!, -30 * a[3]!, '#30e030'], ['Z', 30 * a[4]!, -30 * a[5]!, '#50a0ff']] as const) {
       g.strokeStyle = g.fillStyle = c; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + dx, ay + dy); g.stroke();
       g.fillText(n, ax + dx * 1.32, ay + dy * 1.32);
     }
-    this.box.setAttribute('aria-label', `Section through the engine. ${v.name}${v.max !== undefined && v.min !== undefined ? `, ${num(v.min)} to ${num(v.max)} ${v.unit}` : ''}. ${rpm} ${v.foot}`);
+    this.box.setAttribute('aria-label', `${v.solid ? 'The engine as a solid model.' : 'Section through the engine.'} ${v.name}${v.max !== undefined && v.min !== undefined ? `, ${num(v.min)} to ${num(v.max)} ${v.unit}` : ''}. ${rpm} ${v.foot}`);
   }
   private wrap(g: CanvasRenderingContext2D, t: string, x: number, y: number, room: number): void {
     const lines: string[] = [];

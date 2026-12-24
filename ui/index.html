@@ -48,7 +48,16 @@
         <button data-plot="TEMP">Temperature</button><button data-plot="PRES">Pressure</button><button data-plot="VEL">Velocity</button><button data-plot="STRESS">Stress</button><button data-plot="SOLID">Solid model</button>
         <span class="gap"></span>
         <button id="mesh">Mesh</button>
-        <span class="step"><button id="prev" aria-label="Previous cylinder">◄</button><span id="shown"></span><button id="next" aria-label="Next cylinder">►</button></span>
+        <span class="step" id="step"><button id="prev" aria-label="Previous cylinder">◄</button><span id="shown"></span><button id="next" aria-label="Next cylinder">►</button></span>
+        <span class="join" id="look" hidden><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="reset-view">Reset</button></span>
+      </div>
+      <div id="solid-tools" role="group" aria-label="Solid model" hidden>
+        <button id="shaded">Shaded</button><button id="inside">See inside</button>
+        <label class="slide" for="explode">Explode <input type="range" id="explode" min="0" max="100" step="1" value="0"></label>
+        <button id="edges">Edges</button>
+        <span class="join" role="group" aria-label="Finish"><button data-finish="CAST">As cast</button><button data-finish="POLISHED">Polished</button><button data-finish="PAINTED">Painted</button></span>
+        <input type="color" id="paint" value="#a01818" aria-label="Colour of the paint">
+        <button id="render" class="go">Render</button><button id="save-picture" disabled aria-label="Save picture">Save…</button>
       </div>
       <div class="in" id="screen" tabindex="0" role="img"><canvas id="view" width="720" height="540"></canvas><canvas id="over"></canvas></div>
     </section>

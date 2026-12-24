@@ -79,6 +79,7 @@ struct EngineSpec {
   std::vector<double> firing_angles_deg() const;  // crank angle at which each cylinder fires, cylinder 1 at 0. Throws if the crank can't do the order.
   std::vector<double> firing_intervals_deg() const;
   std::string title() const;
+  double shortest_rod_mm() const;       // with which the pistons of two banks, or the opposite big end of a boxer, still pass each other
 
   // Everything from a handful of numbers.
   static EngineSpec make(Layout l, int cylinders, double bore_mm, double stroke_mm, double cam_percent, double header_mm);

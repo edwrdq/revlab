@@ -134,7 +134,7 @@ void Model::set_param(const Param& p, const std::string& text, std::vector<Line>
   }
   if (cmd == "ECC" && spec_.radius_mm / 6 < hi) { hi = std::floor(2 * spec_.radius_mm / 6) / 2; why = "More would lean the apex seals past 30 degrees: the radius must be six times this."; }
   if (cmd == "RAD" && 6 * spec_.eccentricity_mm > lo) { lo = std::ceil(6 * spec_.eccentricity_mm); why = "Less would lean the apex seals past 30 degrees: it must be six times the eccentricity."; }
-  if (cmd == "ROD" && 1.3 * spec_.stroke_mm > lo) { lo = std::ceil(1.3 * spec_.stroke_mm); why = "A shorter rod would hit the piston skirt or the bore."; }
+  if (cmd == "ROD" && std::max(1.3 * spec_.stroke_mm, spec_.shortest_rod_mm()) > lo) { lo = std::ceil(std::max(1.3 * spec_.stroke_mm, spec_.shortest_rod_mm())); why = "A shorter rod would hit the piston skirt or the bore."; }
   double q = exact_ ? std::clamp(v, lo, hi) : std::round(std::clamp(v, lo, hi) / step) * step;
   if (!exact_ && q > hi + 1e-9) q -= step;
   if (!exact_ && q < lo - 1e-9) q += step;
@@ -358,7 +358,7 @@ Json Model::form() const {
     if (c == "BANK" && s.layout != Layout::V) continue;
     if (c == "CYL" && s.layout != Layout::Inline) lo = step = 2;
     if (c == "CR" && rot) { lo = 7.5; hi = 11; }
-    if (c == "ROD") lo = std::max(lo, std::ceil(1.3 * s.stroke_mm));
+    if (c == "ROD") lo = std::max(lo, std::ceil(std::max(1.3 * s.stroke_mm, s.shortest_rod_mm())));
     Json f = Json::object();
     f.set("cmd", c).set("label", p.label).set("part", c == "CR" && rot ? "Rotor" : p.part).set("lo", lo).set("hi", hi).set("step", step).set("unit", p.unit).set("more", p.more);
     if (c == "CAM" && own_cams()) f.set("value", Json()).set("start", 58); else f.set("value", std::round(v * 100) / 100);
@@ -384,7 +384,7 @@ std::string Model::help() {
   std::string a = "  ", b = "  ";
   for (auto& p : params()) { std::string& s = p.more ? b : a; s += std::string(p.cmd) + " "; }
   return a + " each take a value, like BORE,90\n  LAYOUT,INLINE V FLAT or ROTARY   PORT,SIDE BRIDGE or PERIPHERAL   CRANK,FLAT or CROSS\n"
-    "  PLOT,TEMP PRES VEL STRESS or SOLID   SHOW,ALL or a number   MESH,ON or OFF\n  SOLVE   STOP   SHARE   LOAD,<code>   EXAMPLE,<name>   SOUND,ON or OFF   VOLUME,40   REPAIR   CLEAR\n  Under More:" + b.substr(1) +
+    "  PLOT,TEMP PRES VEL STRESS or SOLID   SHOW,ALL or a number   MESH,ON or OFF\n  INSIDE,ON or OFF   EXPLODE,50   EDGES,ON or OFF   FINISH,CAST POLISHED or PAINTED   PAINT,#A01818   ZOOM,150   SHADED   RESETVIEW   RENDER\n  SOLVE   STOP   SHARE   LOAD,<code>   EXAMPLE,<name>   SOUND,ON or OFF   VOLUME,40   REPAIR   CLEAR\n  Under More:" + b.substr(1) +
     "\n  PHASE,rpm,deg   IGNMAP,rpm,bar,deg   FUELMAP,rpm,bar,ratio   IGNMAP,OFF   FUELMAP,OFF";
 }
 }  // namespace rl

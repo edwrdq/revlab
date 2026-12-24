@@ -64,9 +64,11 @@ fn pick_file(app: tauri::AppHandle, save_as: Option<String>) -> Option<String> {
     if let Ok(p) = std::env::var("REVLAB_DIALOG") {
         return Some(p);
     }
-    let d = app.dialog().file().add_filter("revlab engine", &["revlab"]);
+    let picture = save_as.as_deref().is_some_and(|n| n.ends_with(".png"));
+    let d = app.dialog().file();
+    let d = if picture { d.add_filter("PNG picture", &["png"]) } else { d.add_filter("revlab engine", &["revlab"]) };
     let p = match save_as {
-        Some(name) => d.set_title("Save engine as").set_file_name(name).blocking_save_file(),
+        Some(name) => d.set_title(if picture { "Save picture as" } else { "Save engine as" }).set_file_name(name).blocking_save_file(),
         None => d.set_title("Open engine").blocking_pick_file(),
     };
     p.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned())

@@ -106,6 +106,16 @@ std::vector<int> inline_order(int n) {
 }
 }  // namespace
 
+// Shorter ones can't be built. With half the bank angle h, two pistons near their lowest points meet in the middle of the V
+// unless the wrist pin is R / tan h plus the skirt above the crank; the same goes for the lower ends of the bores. In a boxer
+// the opposite rod's big end, 0.345 of the bore round, comes up to r + 0.345 B, and the pin it passes is 0.128 B thick. No preset is near these limits.
+double EngineSpec::shortest_rod_mm() const {
+  const double B = bore_mm, S = stroke_mm;
+  if (layout == Layout::Flat) return S + 0.47 * B + 2;
+  if (layout != Layout::V) return 0;
+  const double h = bank_angle_deg / 2 * kPi / 180, up = 1 / std::tan(h);
+  return std::max(S / 2 * std::cos(h) + 0.06 * B + B / 2 * up + 2, S / 2 - 0.06 * B + (B / 2 + 3) * up);
+}
 EngineSpec EngineSpec::make(Layout l, int n, double bore, double stroke, double cam, double header) {
   if (n < 1 || n > 12) throw std::runtime_error("cylinders must be 1 to 12");
   if (l != Layout::Inline && n % 2) throw std::runtime_error("V and flat engines need an even number of cylinders");
@@ -143,7 +153,7 @@ EngineSpec EngineSpec::make(Layout l, int n, double bore, double stroke, double 
     }
   }
   const double Vcyl_L = kPi / 4 * bore * bore * stroke * 1e-6, Vtot = Vcyl_L * n;
-  s.rod_mm = 1.62 * stroke;
+  s.rod_mm = std::max(1.62 * stroke, s.shortest_rod_mm());
   s.valve_angle_deg = 50;
   s.intake_valve_mm = 0.405 * bore; s.exhaust_valve_mm = 0.35 * bore;
   s.cam_percent = cam;
@@ -270,6 +280,7 @@ EngineSpec EngineSpec::from_json(const Json& j) {
   if (auto* c = j.find("firing_order")) { s.firing_order.clear(); for (double v : c->numbers()) s.firing_order.push_back(int(v)); }
   if (auto* c = j.find("bank")) { s.bank.clear(); for (double v : c->numbers()) s.bank.push_back(int(v)); }
   if (auto* c = j.find("bank_angle_deg")) { s.bank_angle_deg = c->num; s.bank_deg = {-c->num / 2, c->num / 2}; }
+  if (!j.find("rod_mm")) s.rod_mm = std::max(1.62 * s.stroke_mm, s.shortest_rod_mm());
   if (int(s.pin_deg.size()) != s.cylinders || int(s.bank.size()) != s.cylinders) throw std::runtime_error("crank_pins_deg and bank need one entry per cylinder");
   if (auto* c = j.find("cams")) {
     const Json& lo = c->at("low");

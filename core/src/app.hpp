@@ -10,6 +10,7 @@
 #include "live.hpp"
 #include "model.hpp"
 #include "section.hpp"
+#include "trace.hpp"
 
 namespace rl {
 double self_test_value(double x);  // the number that must survive C++, C, Rust and the page unchanged
@@ -71,6 +72,14 @@ class App {
   double deg_ = 0, drawn_at_ = 0, turning_ = 0;  // degrees, and degrees per second of the picture
   std::shared_ptr<const SectionShape> shape_;
   std::string shape_code_;
+  SolidScene solid_;                             // the rendered view; its block belongs to block_code_
+  std::string block_code_;
+  SolidView solid_view_;                         // hold frame_mutex
+  Tracer tracer_;                                // hold mutex_
+  bool render_ = false;                          // asked for, and starts with the next picture
+  void solid_changed() { tracer_.cancel(); render_ = false; }
+  void reset_view() { solid_.yaw = model_.spec().rotary() ? -32 : 32; solid_.pitch = 22; solid_.zoom = 1; }
+  Json solid(const std::string& line);           // what the mouse does in the rendered view
   std::shared_ptr<const ZoneCycle> zones_;       // of the live engine, for the model as it is
   std::string zones_code_;
   SectionNotes notes_;

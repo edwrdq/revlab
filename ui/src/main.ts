@@ -117,6 +117,55 @@ calm.addEventListener('change', tellCalm); tellCalm();
 const modes = [...document.querySelectorAll<HTMLButtonElement>('[data-plot]')];
 for (const b of modes) b.addEventListener('click', () => void send(`PLOT,${b.dataset['plot']}`));
 on('mesh', () => send(`MESH,${last?.view.mesh ? 'OFF' : 'ON'}`));
+// the rendered view
+const solidTools = el('solid-tools'), explode = el<HTMLInputElement>('explode'), paint = el<HTMLInputElement>('paint'), screen_ = el('screen');
+on('shaded', () => send('SHADED'));
+on('inside', () => send(`INSIDE,${last?.view.solid?.inside ? 'OFF' : 'ON'}`));
+on('edges', () => send(`EDGES,${last?.view.solid?.edges ? 'OFF' : 'ON'}`));
+explode.addEventListener('input', () => void send(`EXPLODE,${explode.value}`));
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-finish]')) b.addEventListener('click', () => void send(`FINISH,${b.dataset['finish']}`));
+paint.addEventListener('input', () => void send(`PAINT,${paint.value}`));
+on('render', () => send('RENDER'));
+on('save-picture', async () => { const p = await pickFile(`${(last?.session.title ?? 'engine').replace(/[^\w.\- ]+/g, 'x')}.png`); if (p) { await command(`solid png ${p}`); void show(); } });
+on('zoom-in', () => command('solid zoom 1.25').then(show)); on('zoom-out', () => command('solid zoom 0.8').then(show));
+on('reset-view', () => send('RESETVIEW'));
+const orbit = (x: number, y: number): void => void command(`solid orbit ${x} ${y}`).then(show);
+const isSolid = (): boolean => last?.view.solid !== undefined;
+let grip: { x: number; y: number; moved: boolean } | null = null, owed = { x: 0, y: 0 }, turning = false;
+async function follow(): Promise<void> {        // one turn at a time, with all that the mouse moved meanwhile
+  if (turning) return; turning = true;
+  while (owed.x || owed.y) { const o = owed; owed = { x: 0, y: 0 }; await command(`solid orbit ${(-0.4 * o.x).toFixed(2)} ${(0.4 * o.y).toFixed(2)}`); }
+  turning = false; void show();
+}
+screen_.addEventListener('pointerdown', (e) => { if (isSolid() && e.button === 0) { grip = { x: e.clientX, y: e.clientY, moved: false }; screen_.setPointerCapture(e.pointerId); } });
+screen_.addEventListener('pointermove', (e) => {
+  if (!grip) return;
+  const x = e.clientX - grip.x, y = e.clientY - grip.y; if (!grip.moved && Math.hypot(x, y) < 4) return;
+  owed.x += x; owed.y += y; grip = { x: e.clientX, y: e.clientY, moved: true }; void follow();
+});
+screen_.addEventListener('pointerup', async (e) => {
+  const g = grip; grip = null; if (!g || g.moved) return;
+  const [x, y] = view.pixel(e), r = await command(`pick ${x} ${y}`), part = Number(r['part'] ?? -1); if (part >= 0) form.choose(part); await command(`solid select ${part}`); void show();
+});
+screen_.addEventListener('pointercancel', () => { grip = null; });
+screen_.addEventListener('wheel', (e) => { if (isSolid()) { e.preventDefault(); void command(`solid zoom ${Math.exp(-0.0015 * e.deltaY).toFixed(4)}`).then(show); } }, { passive: false });
+screen_.addEventListener('keydown', (e) => {
+  if (!isSolid()) return;
+  const step = 5; if (e.key === 'ArrowLeft') orbit(step, 0); else if (e.key === 'ArrowRight') orbit(-step, 0); else if (e.key === 'ArrowUp') orbit(0, step); else if (e.key === 'ArrowDown') orbit(0, -step);
+  else if (e.key === '+' || e.key === '=') void command('solid zoom 1.25').then(show); else if (e.key === '-') void command('solid zoom 0.8').then(show); else return;
+  e.preventDefault();
+});
+function showSolid(s: State): void {
+  const v = s.view.solid; solidTools.hidden = el('look').hidden = !v; el('mesh').hidden = el('step').hidden = !!v; el('middle').classList.toggle('solid', !!v); el('middle').setAttribute('aria-label', v ? 'Solid model' : 'Section view'); view.solid = !!v;
+  if (!v) return;
+  const press = (e: Element, on_: boolean): void => e.setAttribute('aria-pressed', String(on_));
+  press(el('shaded'), !v.inside && v.explode === 0 && !v.render); press(el('inside'), v.inside); press(el('edges'), v.edges); press(el('render'), v.render !== '');
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-finish]')) press(b, b.dataset['finish'] === v.finish);
+  if (document.activeElement !== explode || !explode.matches(':active')) explode.value = String(v.explode);
+  if (document.activeElement !== paint) paint.value = v.paint;
+  el<HTMLButtonElement>('save-picture').disabled = v.render !== 'done';
+}
+
 const turn = (d: number): unknown => { if (!last) return; const n = last.view.units + 1, k = (last.view.show + d + n) % n; return send(`SHOW,${k || 'ALL'}`); };
 on('prev', () => turn(-1));
 on('next', () => turn(1));
@@ -131,7 +180,7 @@ field.addEventListener('keydown', (e) => {
 });
 
 // ---- showing what is ----
-const form = new ModelForm(el('tree'), el('form-name'), el('form'), (l) => void send(l));
+const form = new ModelForm(el('tree'), el('form-name'), el('form'), (l) => void send(l), (part) => { if (isSolid()) void command(`solid select ${part}`).then(show); });
 const seen = { log: -1, form: -1, result: -1, stale: false, pressure: '' };
 let cursor: ((deg: number) => void) | null = null, results: Results | null = null, traces: Pressure | null = null, stateAt = 0, busy = false, again = false;
 const text = (id: string, t: string): void => { const e = el(id); if (e.textContent !== t) e.textContent = t; };
@@ -159,7 +208,7 @@ async function show(): Promise<void> {
     text('shown', v.show ? `${v.unit_word} ${v.show}` : `All ${v.unit_word.toLowerCase()}s`);
     el('prev').setAttribute('aria-label', `Previous ${v.unit_word.toLowerCase()}`); el('next').setAttribute('aria-label', `Next ${v.unit_word.toLowerCase()}`);
     text('pressure-name', `${v.unit_word === 'Rotor' ? 'Chamber' : 'Cylinder'} pressure, bar, by ${v.unit_word === 'Rotor' ? 'shaft' : 'crank'} angle`);
-    view.words(s);
+    showSolid(s); view.words(s);
     if (q.log_rev !== seen.log) {
       const r = await ask<{ lines: LogLine[]; rev: number }>('log'); seen.log = r.rev;
       log.replaceChildren(...r.lines.map((l) => { const d = document.createElement('div'); d.textContent = l.t || '\u00a0'; if (l.bad) d.className = 'bad'; return d; }));

@@ -59,6 +59,17 @@ table.off input { color: #55606a; }
 
 #modes { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; align-items: center; }
 #modes .step { display: flex; align-items: center; }
+#solid-tools { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 3px 3px; align-items: center; }
+#solid-tools button { padding: 0 8px; }
+.join { display: flex; }
+.join button { padding: 0 8px; }
+.slide { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 80px; padding: 0; border: 0; background: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border: 2px solid; border-color: #55606a #eef2f5 #eef2f5 #55606a; background: #55606a; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 24px; margin-top: -11px; background: #b9c2ca; border: 2px solid; border-color: #eef2f5 #55606a #55606a #eef2f5; }
+input[type=color] { width: 36px; padding: 2px; }
+.solid #screen { cursor: grab; touch-action: none; }
+.solid #screen:active { cursor: grabbing; }
 #shown { min-width: 98px; text-align: center; }
 #screen { position: relative; flex: 1; min-height: 0; background: #000; overflow: hidden; }
 #screen canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }

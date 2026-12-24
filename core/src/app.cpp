@@ -55,7 +55,7 @@ void App::fresh_parts() { const auto& s = model_.spec(); ring_.assign(size_t(s.c
 void App::changed() {
   const std::string c = model_.code();
   if (c == code_) return;
-  code_ = c; form_rev_++;
+  code_ = c; form_rev_++; solid_changed();
   if (job_.busy() && !current()) job_.only_curve();
   if (ring_.size() != size_t(model_.spec().cylinders)) fresh_parts();
   if (show_ > model_.spec().pipes_in()) show_ = 0;
@@ -63,7 +63,7 @@ void App::changed() {
 }
 void App::load(Model m) {
   if (dirty_ && model_.code() != m.code()) say("  The engine before, not saved: LOAD," + model_.code());
-  model_ = std::move(m); code_.clear(); show_ = 0; fresh_parts(); changed();
+  model_ = std::move(m); code_.clear(); show_ = 0; solid_.select = -1; reset_view(); fresh_parts(); changed();
   say("  Loaded " + (model_.base_id().empty() ? "" : model_.spec().name + ": ") + model_.spec().title() + ".");
 }
 bool App::current() const { const auto s = job_.now(); return s && s->code == code_; }
@@ -126,7 +126,8 @@ void App::run(const std::string& text, bool typed) {
     static const std::map<std::string, Plot> p{{"TEMP", Plot::Temperature}, {"TEMPERATURE", Plot::Temperature}, {"PRES", Plot::Pressure}, {"PRESSURE", Plot::Pressure}, {"VEL", Plot::Velocity}, {"VELOCITY", Plot::Velocity}, {"STRESS", Plot::Stress}, {"SOLID", Plot::Solid}};
     const auto i = p.find(a); if (i == p.end()) { need_one("TEMP, PRES, VEL, STRESS or SOLID"); return; }
     static const char* n[] = {"TEMP", "PRES", "VEL", "STRESS", "SOLID"};
-    plot_ = i->second; say(std::string("> PLOT,") + n[int(plot_)], false, key); return;
+    plot_ = i->second; solid_changed(); if (plot_ == Plot::Solid && block_code_ != code_) want_build(0);
+    say(std::string("> PLOT,") + n[int(plot_)], false, key); return;
   }
   if (c == "SHOW") {
     const int n = a == "ALL" ? 0 : atoi(a.c_str());
@@ -134,6 +135,24 @@ void App::run(const std::string& text, bool typed) {
     show_ = n; say("> SHOW," + (n ? std::to_string(n) : std::string("ALL")), false, key); return;
   }
   if (c == "MESH") { if (a != "ON" && a != "OFF") { need_one("ON or OFF"); return; } mesh_ = a == "ON"; say("> MESH," + a, false, key); return; }
+  // ---- the rendered view. Any of these brings it up ----
+  auto solid = [&](const std::string& t) { solid_changed(); if (plot_ != Plot::Solid) { plot_ = Plot::Solid; if (block_code_ != code_) want_build(0); } say("> " + t, false, key); };
+  if (c == "SHADED") { solid_.inside = false; solid_.explode = 0; solid(c); return; }
+  if (c == "INSIDE" || c == "EDGES") { if (a != "ON" && a != "OFF") { need_one("ON or OFF"); return; } (c == "EDGES" ? solid_.edges : solid_.inside) = a == "ON"; solid(c + "," + a); return; }
+  if (c == "EXPLODE" || c == "ZOOM") {
+    char* e = nullptr; const double v = strtod(a.c_str(), &e); if (a.empty() || *e) { need_one(c == "ZOOM" ? "a percentage, 50 to 800" : "a percentage, 0 to 100"); return; }
+    const double q = c == "ZOOM" ? std::clamp(v, 50.0, 800.0) : std::clamp(v, 0.0, 100.0); (c == "ZOOM" ? solid_.zoom : solid_.explode) = q / 100; solid(c + "," + Model::short_number(q)); return;
+  }
+  if (c == "FINISH") {
+    static const std::map<std::string, Finish> f{{"CAST", Finish::Cast}, {"POLISHED", Finish::Polished}, {"PAINTED", Finish::Painted}};
+    const auto i = f.find(a); if (i == f.end()) { need_one("CAST, POLISHED or PAINTED"); return; } solid_.finish = i->second; solid(c + "," + a); return;
+  }
+  if (c == "PAINT") {
+    std::string h = a; if (!h.empty() && h[0] == '#') h.erase(0, 1); char* e = nullptr; const unsigned long v = strtoul(h.c_str(), &e, 16);
+    if (h.size() != 6 || *e || h.find_first_not_of("0123456789ABCDEF") != std::string::npos) { need_one("a colour, such as #A01818"); return; } solid_.paint = uint32_t(v); solid("PAINT,#" + h); return;
+  }
+  if (c == "RESETVIEW") { reset_view(); solid_.select = -1; solid(c); return; }
+  if (c == "RENDER") { solid(c); render_ = true; return; }
   if (c == "SOUND") {
     if (a != "ON" && a != "OFF") { need_one("ON or OFF"); return; }
     say("> SOUND," + a, false, key);
@@ -210,8 +229,13 @@ void App::builder() {
     std::shared_ptr<const Tables> tab;
     try { tab = tables(); } catch (const std::exception& e) { note_ = e.what(); continue; }
     building_ = true;
+    auto blocks = [&] {                          // the solid bodies of the same shape
+      if (want_build_ || shape_code_ != code || block_code_ == code) return;
+      const auto sh = shape_; l.unlock(); auto b = std::make_shared<const Block>(sh); l.lock(); if (code == code_) { solid_.block = b; block_code_ = code; }
+    };
     try {
       if (shape_code_ != code) { l.unlock(); auto sh = std::make_shared<const SectionShape>(s); l.lock(); shape_ = sh; shape_code_ = code; }
+      if (plot_ == Plot::Solid) blocks();
       if (!want_build_ && !sine_ && no == build_no_ && live_code_ != code) {
         const double rpm = live_ && audio_.running() ? live_->rpm.load() : 0, thr = throttle_;
         l.unlock();
@@ -222,6 +246,7 @@ void App::builder() {
         l.lock();
         if (!want_build_ && !quit_ && !sine_ && no == build_no_ && code == code_) { next->throttle = throttle_; live_code_ = code; adopt(next); }
       }
+      blocks();
     } catch (const std::exception& e) { if (!l.owns_lock()) l.lock(); say(std::string("  This engine doesn't run: ") + e.what() + ".", true); }
     building_ = false;
   }
@@ -257,9 +282,13 @@ Json App::command(const std::string& line) {
   std::string c;
   in >> c;
   Json r = Json::object();
+  if (c == "pick") {                             // pick <x> <y>: the part of the tree at that pixel of the last picture
+    int x = -1, y = -1; in >> x >> y; std::lock_guard<std::mutex> f(frame_mutex), l(mutex_); return r.set("part", plot_ == Plot::Solid && !tracer_.active() ? solid_view_.pick(x, y) : -1);
+  }
   std::lock_guard<std::mutex> lock(mutex_);
   auto rest = [&] { std::string t; std::getline(in >> std::ws, t); return t; };
   if (c == "run" || c == "do") { run(rest(), c == "run"); return r.set("code", code_); }  // typed, or done with the mouse
+  if (c == "solid") return solid(rest());
   if (c == "hello") { if (!shape_ && !want_build_) want_build(0); return r.set("engine", model_.spec().title()); }
   if (c == "form") return form().set("rev", form_rev_);
   if (c == "log") {
@@ -370,6 +399,23 @@ Json App::command(const std::string& line) {
   return r.set("error", "unknown command: " + c);
 }
 
+Json App::solid(const std::string& line) {
+  std::istringstream in(line); std::string c; in >> c; Json r = Json::object();
+  if (c == "orbit") {                            // degrees. It stops before it would flip
+    double x = 0, y = 0; in >> x >> y; solid_changed(); solid_.yaw = std::remainder(solid_.yaw + x, 360.0); solid_.pitch = std::clamp(solid_.pitch + y, -80.0, 80.0);
+    return r.set("yaw", solid_.yaw).set("pitch", solid_.pitch);
+  }
+  if (c == "zoom") { double f = 1; in >> f; if (f > 0) { solid_changed(); solid_.zoom = std::clamp(solid_.zoom * f, 0.5, 8.0); } return r.set("zoom", solid_.zoom); }
+  if (c == "select") { int k = -1; in >> k; if (k != solid_.select) { solid_.select = k; solid_changed(); } return r.set("select", solid_.select); }
+  if (c == "png") {
+    std::string p; std::getline(in >> std::ws, p); if (p.empty()) return r.set("error", "no file");
+    if (p.size() < 4 || p.compare(p.size() - 4, 4, ".png") != 0) p += ".png";
+    if (!tracer_.save_png(p)) { say(tracer_.finished() ? "  Could not save to " + p + "." : "  Press Render first, and let it finish.", true); return r.set("error", "not saved"); }
+    say("  Picture saved to " + p.substr(p.rfind('/') + 1) + "."); return r.set("saved", p);
+  }
+  return r.set("error", "unknown command: solid " + c);
+}
+
 // ---- what the page shows ----
 Json App::form() { return model_.form(); }
 Json App::results() {
@@ -433,6 +479,12 @@ Json App::state() {
   for (auto& x : notes_.label) lab.arr.push_back(Json::object().set("t", x.text).set("x", double(x.x)).set("y", double(x.y)));
   v.set("plot", plots[int(plot_)]).set("mesh", mesh_).set("show", show_).set("units", model_.spec().pipes_in()).set("unit_word", model_.spec().rotary() ? "Rotor" : "Cylinder").set("deg", deg_).set("deg_per_s", turning_)
    .set("name", notes_.name).set("unit", notes_.unit).set("foot", notes_.foot).set("levels", notes_.has_scale ? lev : Json::array()).set("labels", lab).set("w", frame_w_).set("h", frame_h_);
+  if (plot_ == Plot::Solid) {
+    static const char* fin[] = {"CAST", "POLISHED", "PAINTED"}; char paint[8]; snprintf(paint, sizeof paint, "#%06x", solid_.paint);
+    const double y = solid_.yaw * kDeg, p = solid_.pitch * kDeg; Json ax = Json::array(); for (double x : {std::cos(y), -std::sin(p) * std::sin(y), 0.0, std::cos(p), -std::sin(y), -std::sin(p) * std::cos(y)}) ax.arr.emplace_back(x);  // x, y and z on the screen, right and up
+    v.set("solid", Json::object().set("inside", solid_.inside).set("edges", solid_.edges).set("explode", std::round(100 * solid_.explode)).set("finish", fin[int(solid_.finish)]).set("paint", paint).set("zoom", solid_.zoom).set("yaw", solid_.yaw).set("pitch", solid_.pitch)
+      .set("select", solid_.select).set("fresh", block_code_ == code_).set("triangles", solid_.block ? double(solid_.block->triangles()) : 0).set("render", render_ || tracer_.active() ? tracer_.finished() ? "done" : "drawing" : "").set("share", tracer_.share()).set("axes", ax));
+  }
   if (notes_.has_range) v.set("min", notes_.min).set("max", notes_.max);
   return r.set("session", q).set("view", v);
 }
@@ -457,7 +509,7 @@ void App::draw_test_mesh(double t) {
 
 const Frame& App::frame(int w, int h) {
   frame_.resize(w, h);
-  SectionScene sc; bool test;
+  SectionScene sc; bool test, solid = false, render = false; SolidScene so;
   {
     std::lock_guard<std::mutex> l(mutex_);
     test = test_view_;
@@ -466,6 +518,10 @@ const Frame& App::frame(int w, int h) {
     const bool on = live_ && live_code_ == code_; const double idle = model_.spec().idle_rpm, rpm = on ? live_->rpm.load() : idle;
     turning_ = still_ && throttle_ <= 0 && rpm < 1.5 * idle ? 0 : rpm * 6 / 20;
     deg_ = std::fmod(deg_ + turning_ * dt, model_.spec().cycle_deg());
+    if (!test && plot_ == Plot::Solid && solid_.block) {
+      solid = true; so = solid_; so.deg = so.block->spec().rotary() == model_.spec().rotary() ? deg_ : 0; render = render_ && block_code_ == code_;
+      if (tracer_.active() && !render) { tracer_.show(frame_); notes_ = {}; notes_.name = "Solid model"; if (!tracer_.finished()) notes_.foot = "Drawing line " + std::to_string(int(tracer_.share() * h)) + " of " + std::to_string(h); frame_w_ = w; frame_h_ = h; frames_drawn_++; return frame_; }
+    }
     sc.shape = shape_; sc.plot = plot_; sc.mesh = mesh_; sc.show = show_; sc.deg = deg_;
     if (shape_code_ == code_) {  // never a result of another engine
       const auto s = job_.now();
@@ -479,8 +535,9 @@ const Frame& App::frame(int w, int h) {
     }
   }
   SectionNotes n;
-  if (test) draw_test_mesh(now()); else draw_section(frame_, sc, n);
+  if (test) draw_test_mesh(now()); else if (solid) { solid_view_.draw(frame_, so, 2); n.name = "Solid model"; } else draw_section(frame_, sc, n);
   std::lock_guard<std::mutex> l(mutex_);
+  if (render && render_) { render_ = false; so.select = -1; tracer_.start(so, frame_); }
   notes_ = std::move(n); frame_w_ = w; frame_h_ = h; frames_drawn_++;
   return frame_;
 }

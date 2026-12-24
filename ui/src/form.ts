@@ -9,7 +9,8 @@ export class ModelForm {
   private part = 'Block';
   private more = new Set<string>();
   private form: Form | null = null;
-  constructor(private readonly tree: HTMLElement, private readonly name: HTMLElement, private readonly body: HTMLElement, private readonly send: Send) {}
+  constructor(private readonly tree: HTMLElement, private readonly name: HTMLElement, private readonly body: HTMLElement, private readonly send: Send, private readonly picked: (part: number) => void) {}
+  choose(part: number): void { const p = this.form?.parts[part]; if (p && p.name !== this.part) { this.part = p.name; this.draw(); } }
 
   show(form: Form): void {
     this.form = form;
@@ -21,8 +22,8 @@ export class ModelForm {
     // what the user is in the middle of stays: the focus, and a number typed but not entered
     const at = document.activeElement instanceof HTMLElement && (this.body.contains(document.activeElement) || this.tree.contains(document.activeElement)) ? document.activeElement : null;
     const id = at?.id ?? '', draft = at instanceof HTMLInputElement && at.dataset['draft'] ? at.value : null;
-    this.tree.replaceChildren(...form.parts.map((p) => {
-      const b = make('button', { className: 'flat', id: `part-${p.name.toLowerCase().replace(/ /g, '-')}`, onclick: () => { this.part = p.name; this.draw(); } }, make('span', {}, p.name), make('span', {}, p.value));
+    this.tree.replaceChildren(...form.parts.map((p, k) => {
+      const b = make('button', { className: 'flat', id: `part-${p.name.toLowerCase().replace(/ /g, '-')}`, onclick: () => { this.part = p.name; this.draw(); this.picked(k); } }, make('span', {}, p.name), make('span', {}, p.value));
       b.setAttribute('aria-pressed', String(p.name === this.part));
       return make('div', {}, make('i'), b);
     }));

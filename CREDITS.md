@@ -15,6 +15,8 @@
 | Zeldovich rates | GRI-Mech 3.0 reactions 178 to 180 | cited |
 | Equilibrium method | S. Gordon and B. J. McBride, NASA RP-1311, 1994 | cited |
 | Stiff integrator method | L. F. Shampine and M. W. Reichelt, *SIAM J. Sci. Comput.* 18(1), 1997 (backward differences with quasi-constant steps) | cited |
+| Ray tracing | T. Whitted, *CACM* 23(6), 1980; T. Möller and B. Trumbore, *J. Graphics Tools* 2(1), 1997 | cited |
+| Colours of a rendered still | P. Heckbert, *Proc. SIGGRAPH* 1982 (median cut) | cited |
 | Reference results | `revlab-pack/reference/`, computed with Cantera 3.2.0, https://cantera.org | BSD-3-Clause (Cantera) |
 
 Inspiration: Ange Yaghi's *Engine Simulator*, https://github.com/ange-yaghi/engine-sim (MIT). No code was copied from it.
