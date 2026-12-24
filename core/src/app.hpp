@@ -28,7 +28,7 @@ class App {
   std::mutex mutex_;
   AudioOut audio_;
   Frame frame_;
-  std::string view_ = "engine";
+  std::string view_ = "test";
   double phase_ = 0;
   uint64_t frames_drawn_ = 0;
   std::shared_ptr<const Tables> tables_;

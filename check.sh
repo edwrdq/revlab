@@ -43,7 +43,7 @@ fi
 
 failures=()
 for s in "${stages[@]}"; do
-  if ! ls tests/core/stage"$s".cpp tests/app/stage"$s"*.mjs >/dev/null 2>&1; then
+  if [ ! -f "tests/core/stage$s.cpp" ] && ! compgen -G "tests/app/stage$s*.mjs" >/dev/null; then
     echo "STAGE $s NOT BUILT"; failures+=("stage $s not built"); continue
   fi
   echo "stage $s"

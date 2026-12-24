@@ -8,6 +8,7 @@ function el<T extends HTMLElement>(id: string): T {
 }
 const view = new Viewport(el<HTMLCanvasElement>('view'));
 view.run();
+void command('view engine');
 
 // ---- engine ----
 const preset = el<HTMLSelectElement>('preset'), run = el<HTMLButtonElement>('run'), gas = el('gas');
