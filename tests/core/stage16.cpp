@@ -143,7 +143,8 @@ TEST_LONG(16, "Warm steady results are those from before, every speed") {
   for (const char* id : kFour) {
     std::vector<double> r; for (auto& p : solve.at(id)) r.push_back(p.first);
     double P0 = 0, P1 = 0, T0 = 0, T1 = 0;
-    for (auto& e : sweep(engine(id), tables(), Calibration(), r, 4)) { const double T = solve.at(id).at(e.rpm); worst = std::max(worst, 100 * std::fabs(e.torque_Nm / T - 1)); P0 = std::max(P0, T * e.rpm); P1 = std::max(P1, e.torque_Nm * e.rpm); T0 = std::max(T0, T); T1 = std::max(T1, e.torque_Nm); n++; }
+    const auto now = sweep(engine(id), tables(), Calibration(), r, 4);  // in the order asked for; the rpm it reports is off by rounding
+    for (size_t k = 0; k < r.size(); k++) { const auto& e = now[k]; const double T = solve.at(id).at(r[k]); worst = std::max(worst, 100 * std::fabs(e.torque_Nm / T - 1)); P0 = std::max(P0, T * e.rpm); P1 = std::max(P1, e.torque_Nm * e.rpm); T0 = std::max(T0, T); T1 = std::max(T1, e.torque_Nm); n++; }
     peak = std::max({peak, 100 * std::fabs(P1 / P0 - 1), 100 * std::fabs(T1 / T0 - 1)});
   }
   std::vector<std::pair<std::string, std::pair<double, double>>> at; for (const char* id : kFour) for (auto& p : live.at(id)) at.push_back({id, p});

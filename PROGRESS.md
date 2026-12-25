@@ -140,5 +140,6 @@ Both K20A2 peak speeds pass by about 0.1% of power or torque: its curves are nea
 - **16, temperature:** heat in minus out equals heat stored to rounding (limit 1%), chamber heat within 0.85%. Cold starts settle within the thermostat's range. Radiator at 0.4 of the fitted size: boils, 42% torque lost at least. At 1.5: 96 °C, no damage. Oil at 0 °C: 2.5 times the friction. Air 30 K hotter: 7% less torque, 4 points less knock margin. Live torque within 0.7% of before at 20 speeds, Solve the same to 9 digits. Heat 20 times faster: same sound within 0.002 dB, same speed.
 - **17, driving:** each step of load costs at least 1,150 rpm at the same throttle. Six causes of lost power are named rightly, 12 healthy engines get no reason. In the window: cold, warm and overheating, looked at in `build/shots/17-{cold,warm,hot}.png`.
 - V12 at redline: 37.5% of real time in the short test, against 40.7 before stage 16.
+- The timed tests need a quiet computer. With another program on all 16 cores, the ten-minute runs counted 28 to 66 underruns and the V12 drew at 5 frames a second. On its own the same picture test gives 119. The limits are unchanged.
 
 Memory stays far below 2 GB.
