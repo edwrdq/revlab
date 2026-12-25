@@ -1,6 +1,6 @@
 # Blocked
 
-Six tests fail, and are left failing with their limits unchanged. The seventh, number 6, passes since the live engine has temperatures, though nothing was done about it.
+Nine tests fail, and are left failing with their limits unchanged. Six are old. Three came in December 2026 with the sourced data of the K20A2: numbers 8, 9 and 10. Number 6 passes since the live engine has temperatures, though nothing was done about it.
 
 ## 1. Stage 6: F20C blind, peak power
 
@@ -127,3 +127,21 @@ Since the live engine has temperatures: 0.76 dB. The numbers below are from befo
 4. Each at its own redline, 9,000 and 7,500 rpm: 10.4 dB.
 
 **Best explanation.** The result is right and the test asks for too much here. The two share rotor, housings, exhaust and pipes. They differ in port timings by a few degrees, and in a third pair of ports that opens at 6,500 rpm. The limit was set before the first run and stays. The brief's own six presets (single, inline-4, inline-6, flat-4, V8, V12) pass.
+
+## 8. Stage 6: the K20A2 with sourced data
+
+**177.9 hp (at least 180), power peak at 8000 rpm (at most 7900), torque peak at 2750 rpm (5100 to 6900).** It passed all three with the old estimates: 188.5 hp at 7750 and 136.5 lb-ft at 6750. Peak torque, 136.5 lb-ft, and efficiency still pass. Every step is in `docs/BREATHING_DATA.md`.
+
+- **Power:** cams and ports from the FIA's form change it by 0.2 hp together. The exhaust pipe of 48 mm, as two owners give it, takes 10 hp.
+- **Speed of peak power:** the curve is flat near its top, and the new cams are open longer. With them alone it is already 8000.
+- **Speed of peak torque:** the curve has two humps. With the old data the low cam's, 136.2 lb-ft at 2750, was just under the high cam's, 136.5 at 6750. The new cams turn that round, 137.3 against 134.8. The pipe then takes the high cam's hump down to 126.7 at 7000.
+
+**Best explanation.** The solver's constants were fitted to the old K20A2, partly guessed, so its good marks were partly the fit's. Now that the data is better the fit is off. Two things would settle it, and neither was part of this work: a new fit, with the valve flow and friction Honda measured, and a caliper on a stock 2002 RSX Type S pipe.
+
+## 9. Stage 8: changing cams at 3,000 instead of 5,800 rpm
+
+**The filling at 4000 rpm changes by 1.7%, the test wants 2%.** With the old data it was 7.7%. The test takes the K20A2 as its engine. One group of data at a time: cams 4.3%, ports 3.3%, exhaust pipe 1.7%. The control works. The high cam of the FIA's form has less lift and longer duration than the old one, which helps less at 4000 rpm, and the narrow pipe holds back the rest.
+
+## 10. Stage 9: knock at 1.2 bar of boost
+
+**The spark is not held back by knock, the test wants that it is.** The test puts a turbo on the K20A2 at 9:1. With the 48 mm pipe behind the turbine the turbo makes 0.79 bar instead of the 1.2 asked for, so the charge stays 12 K cooler and doesn't knock. With the 54 mm pipe, and the new cams and ports, it knocks as before. The other checks of boost and knock pass, among them that boost costs advance. A real car with a turbo gets a wider pipe; the test's engine would need one too, but choosing the test's engine by its result would be bending the test.

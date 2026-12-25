@@ -29,18 +29,34 @@ The three port types on two rotors are `renesis_std` (side), `rotor2_bridge` and
 Make them again: `node tests/app/record.mjs sounds/after v8 v12` through the window, or `./build/revlab-tool wav data/engines/<engine>.json <idle|rev|slow|limiter|pull|lift> <out.wav>`. The ones from before need commit `5c62fa1`.
 
 ## Now
-All stages are built: part 1 (0 to 7), rotary (R0 to R4), part 2 (8 to 13) and the improvement run of December 2026 (14 to 17). **Six tests fail** and are left failing, with what was tried in `BLOCKED.md`:
+All stages are built: part 1 (0 to 7), rotary (R0 to R4), part 2 (8 to 13) and the improvement run of December 2026 (14 to 17). After that the estimates of the two Hondas were replaced with sourced data (`docs/BREATHING_DATA.md`). **Nine tests fail** and are left failing, with what was tried in `BLOCKED.md`. The last three came with that data:
 
 | Stage | Measured | Limit |
 |---|---|---|
 | 5: longer header lowers the torque peak | up by 18 rpm | down by 100 |
-| 6: F20C blind, power | 198.2 hp | 204 |
+| 6: F20C blind, power | 195.7 hp | 204 |
 | 7: cross-plane over flat-plane V8, half orders | 15.9 dB | 20 |
 | R3: Renesis High Power, torque | 141.5 lb-ft | 143.1 |
 | R4: pulse rate, 1 rotor at 4,000 rpm | third harmonic loudest | first |
 | 13: the two Renesis versions sound different | 0.76 dB | 2 |
+| 6: K20A2, power, its speed, speed of peak torque | 177.9 hp, 8000, 2750 rpm | 180, 7900, 5100 |
+| 8: changing cams at 3,000 rpm changes the filling at 4,000 | 1.7% | 2% |
+| 9: a turbo K20A2 at 1.2 bar knocks | no | yes |
 
 The seventh of the old list, throttle to sound of the 4-rotor, went from 66.0 to 48.4 ms (limit 50) without anything being done for it (`BLOCKED.md`, 6).
+
+### Real engine data, December 2026
+
+Sources first, values committed before any run, kept whatever they gave. Best sources: Honda's paper on the F20C and the FIA's form of the Civic Type R.
+
+| Engine | Power before | Power now | Target | Torque before | Torque now | Target |
+|---|---|---|---|---|---|---|
+| K20A2 | 188.5 hp at 7750 | 177.9 at 8000 | 200 at 7400 | 136.5 lb-ft at 6750 | 136.5 at 2750 | 142 at 6000 |
+| F20C | 198.2 at 8250 | 195.7 at 8000 | 240 at 8300 | 141.6 at 6250 | 141.6 at 6250 | 153 at 7500 |
+| Renesis High Power, Standard | | unchanged | | | unchanged | |
+
+- **The data was not what holds the F20C back.** Honda's measured valve flow is 14 to 16% above the solver's at high lift and its friction 8 to 18% below. With both the F20C would make 211.8 hp and pass. That is the next thing to do, with a new fit for all engines.
+- **The header test** reads the intake's hump at every length. The header's own hump moves down from 5000 to 2750 rpm, as it should.
 
 ### Improvement run, December 2026
 
@@ -96,12 +112,12 @@ Machine: i7-13620H, 16 threads, 32 GB, NVIDIA RTX 4070 Mobile and Intel UHD, KDE
 ### Stage 6
 | | Measured | Target | Limits | |
 |---|---|---|---|---|
-| K20A2 power | 188.5 hp at 7750 rpm | 200 at 7400 | 180 to 220, 6900 to 7900 | pass |
-| K20A2 torque | 136.5 lb-ft at 6750 rpm | 142 at 6000 | 127.8 to 156.2, 5100 to 6900 | pass |
-| F20C power, blind | 198.2 hp at 8250 rpm | 240 at 8300 | 204 to 276, 7500 to 9100 | **fails by 2.8%** |
+| K20A2 power | 177.9 hp at 8000 rpm | 200 at 7400 | 180 to 220, 6900 to 7900 | **fails** by 1.2%, and in speed |
+| K20A2 torque | 136.5 lb-ft at 2750 rpm | 142 at 6000 | 127.8 to 156.2, 5100 to 6900 | passes, **fails** in speed |
+| F20C power, blind | 195.7 hp at 8000 rpm | 240 at 8300 | 204 to 276, 7500 to 9100 | **fails by 4.1%** |
 | F20C torque, blind | 141.6 lb-ft at 6250 rpm | 153 at 7500 | 130 to 176 | pass |
 
-Both K20A2 peak speeds pass by about 0.1% of power or torque: its curves are nearly flat there. Efficiency at full load 22 to 29%, exhaust 1100 K. A full sweep of one engine takes about 4 s. Every run is in `docs/CALIBRATION.md`.
+The K20A2 is nearly flat in power from 7750 to 8000 rpm. Its torque has two humps, 136.5 lb-ft at 2750 on the low cams and 126.7 at 7000 on the high ones. Efficiency at full load 22 to 29%, exhaust 1100 K. A full sweep of one engine takes about 4 s. Every run is in `docs/CALIBRATION.md`.
 
 ### Stage 7
 - Live torque within 10% of Solve at five speeds, on each of the three live grids.

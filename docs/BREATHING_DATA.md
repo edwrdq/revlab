@@ -157,7 +157,7 @@ Full load, 250 rpm steps from 2000 rpm, constants as frozen. Groups add up from 
 
 - **The K20A2 now fails stage 6**, in three places: power 177.9 (at least 180), power peak at 8000 (at most 7900), torque peak at 2750 (5100 to 6900). The solver's constants were fitted to the old, partly guessed K20A2, so part of its former agreement was the fit making up for wrong data. A new fit is a change of constants and not part of this study.
 - **The 48 mm exhaust costs 10 hp and rests on two forum posts.** It is the weakest of the new values and has the largest effect. Without it the K20A2 has 188.3 hp. It was chosen before the run and stays. A caliper on a stock 2002 pipe would settle it.
-- **The K20A2's torque peak jumps from 6750 to 2750 rpm** although the curve hardly moves: the low cam's hump, 137 lb-ft, is now just above the high cam's. Two humps of nearly equal height, as in part E.
+- **The K20A2's torque peak jumps from 6750 to 2750 rpm** because its curve has two humps, one for each cam. They were nearly level before, 136.2 lb-ft on the low cam and 136.5 on the high one. The new cams make that 137.3 and 134.8, the ports 137.2 and 135.5, and the narrow pipe 136.5 and 126.7.
 - **The F20C is not short because of its cams, runner, plenum or pipe.** Those estimates were close, and the four together move it by 1.3%.
 
 ### What Honda's measurements say about the model
