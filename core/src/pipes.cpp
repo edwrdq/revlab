@@ -124,7 +124,8 @@ void PipeNet::finish(std::vector<size_t> cuts) {
     ghosts(q, 0, pipes.size());
   });
   cuts.insert(cuts.begin(), 0); cuts.push_back(pipes.size());
-  share_.clear();
+  share_.clear(); common_.clear();
+  for (size_t k = 0; k < pipes.size(); k++) for (int s = 0; s < 2; s++) if (!pipes[k].end[s].own) common_.push_back({int(k), s});
   for (size_t k = 0; k + 1 < cuts.size(); k++) if (cuts[k + 1] > cuts[k]) {
     Share q{cuts[k], cuts[k + 1], 0, {}, {}, {}, {}};
     for (auto* v : {&q.shut, &q.open, &q.part, &q.in}) v->reserve(2 * (q.last - q.first));
@@ -363,7 +364,7 @@ void PipeNet::step_share(int k, double dt) {
 void PipeNet::gather() {
   speed_ = 0;
   for (const Share& q : share_) speed_ = std::max(speed_, q.speed);
-  for (Pipe& q : pipes) for (End& e : q.end) if (e.res && !e.own && e.area_eff > 0) hand_over(e);
+  for (const EndRef& r : common_) { End& e = pipes[size_t(r.pipe)].end[r.side]; if (e.res && !e.own && e.area_eff > 0) hand_over(e); }
 }
 void PipeNet::step(double dt) {
   for (int k = 0; k < shares(); k++) step_share(k, dt);

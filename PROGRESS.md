@@ -41,7 +41,7 @@ All stages are built: part 1 (0 to 7), rotary (R0 to R4) and part 2 (8 to 13). *
 | R4: pulse rate, 1 rotor at 4,000 rpm | third harmonic loudest | first |
 | 13: the two Renesis versions sound different | 0.93 dB | 2 |
 
-`./check.sh` takes about 25 minutes, more than the 5 the brief asks for. `./check.sh <stage>` is the quick way. The long tests need a quiet computer: with other programs busy, the V12's load has gone over its 60% (61.1% once) and the K20A2 has had underruns (23 in 10 minutes once).
+`./check.sh` takes about 25 minutes, more than the 5 the brief asks for. `./check.sh <stage>` is the quick way. The long tests need a quiet computer: with others busy, the K20A2 has had underruns once (23 in 10 minutes). The V12's load went over its 60% twice (61.1 and 60.5%). Since then the two gas threads no longer slow each other down, which took the V12 from 48.7 to 40.7% in the short test (`docs/AUDIO.md`).
 
 ## Measured
 Machine: i7-13620H, 16 threads, 32 GB, NVIDIA RTX 4070 Mobile and Intel UHD, KDE Plasma on Wayland, WebKitGTK 2.54.4.
@@ -89,7 +89,7 @@ Both K20A2 peak speeds pass by about 0.1% of power or torque: its curves are nea
 - **Cross-plane over flat-plane V8, half orders: 16.5 dB, limit 20, fails** since headers have individual lengths. See `BLOCKED.md`.
 - No clipping and no clicks in all seven engines at idle, half speed, redline and a throttle lift. All 280 planted clicks of -30 dB are found.
 - Aliasing at most -63.9 dB (V12, redline), limit -60.
-- V12 at redline: 50% of real time on the finest grid, no use of the heap in 10 s. In the window, 10 minutes at 8,200 rpm: 55% on average, 73% in the busiest second, 0 underruns. Ten minutes of revving a K20A2: 0 underruns, 60 fps (both at commit 33f7e8c; `--long` repeats them).
+- V12 at redline: 41% of real time on the finest grid, no use of the heap in 10 s. Ten minutes each in the window, with 0 underruns and 60 fps: K20A2-sized four revved all the time, V12 at 8,200 rpm, 4 rotors at 9,000 rpm. `--long` repeats them.
 - Throttle to sound, limit 50: V12 30.2 ms, Renesis 49.9, **4 rotors 66.0, fails** (`BLOCKED.md`, 6).
 - Wall loss 0.89 to 1.12 of Kirchhoff's law. Open end within 0.04 of Levine and Schwinger.
 

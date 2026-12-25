@@ -73,6 +73,8 @@ On the real desktop with nothing else busy: no gaps, but single blocks up to 124
 - Every step is one sound sample. A changing number of steps was heard as ticks.
 - If a second of sound takes over 85% of a second, a coarser engine is built beside the running one and takes over its gas. The sound goes on.
 
+- **The two gas threads no longer get in each other's way.** After part 2 the V12 averaged 60.5% over 10 minutes in the window, against the limit of 60, with 0 underruns. One thread alone needed 61% of real time, so two should have needed about 31% each, but took 35 and 42. The array loops of the second half ran 1.5 to 2 times slower than alone. Cause: the cells of both halves lay back to back in some 35 arrays, and the processor reads ahead up to the end of a 4 KB page, so the first thread kept pulling in cells the second was writing. A gap of 64 cells did not help, a gap of a whole page did: 47.4 to 41.5%. Looking only at the pipe ends both threads share, not at all of them, gave a little more: 41.3%. Solve and the sound of the V12, V8, K20A2 and 4-rotor are the same to the last bit. In `V12 at redline, time and memory` it went from 48.7 to 40.7%.
+
 ### Tone
 
 All of this is in the live engine only. Solve gives the same numbers as before: within about 1e-6 at 4000 and 6000 rpm, and within 0.07% of torque at 2000 rpm, where rounding makes the spark search stop one small step away.

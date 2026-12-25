@@ -169,7 +169,7 @@ void Engine::build(const Grid& g) {
   for (int k = 0; k < G; k++) {
     Group q; const int p0 = k ? half : 0, p1 = k || G == 1 ? n : half; q.first = p0 * per; q.last = p1 * per; q.pipe0 = net_.pipes.size();
     group_.push_back(q);
-    if (k) cuts.push_back(net_.pipes.size());
+    if (k) { cuts.push_back(net_.pipes.size()); net_.part(); }
     for (int i = p0 * ports; i < p1 * ports; i++) {
       const double d0 = s_.runner_d0_mm * s_.runner_share(i % ports), d1 = s_.runner_d1_mm * s_.runner_share(i % ports);
       const int r = runner_[size_t(i)] = pipe(s_.runner_mm + mouth * d0, d0, d1, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3);

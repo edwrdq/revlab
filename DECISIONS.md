@@ -29,6 +29,7 @@
 - **A steady point is the mean of six cycles** that agree within 0.3%, after at least 12.
 - **The live engine is the Solve engine** on a coarser grid, one step per sound sample at 48 kHz, with a turning crank. It takes one thread on the finest of three grids if that needs under 42% of real time, else two threads on the finest that needs under 60%. If a second of sound takes more than 85% of a second, the next coarser grid takes over the gas while the sound goes on. The tailpipe and the intake duct have the same cells on every grid.
 - **Two threads share pipes and cylinders, not time.** They take fixed shares from opposite ends, so the result is the same to the last bit with one or two.
+- **A page of unused memory lies between the pipes of the two threads.** Without it they slow each other down by an eighth, see `docs/AUDIO.md`. The result is the same to the last bit.
 - **Live spark** is a smooth map plus a correction. A background thread runs Solve's own spark search on a copy of a cylinder at most 20 times a second.
 - **Idle** is held by an air bypass and the spark, with a look-ahead of 0.25 s. The rev limiter cuts fuel and lets it back 2% below.
 - **Throttle travel is 30 ms**, a quick stab at the pedal. At 50 ms the engine itself took up to 37 ms to change its sound by a quarter of its idle peak, and 84 ms with buffers, over the 60 ms limit; at 30 ms it takes up to 9, and 56 with buffers.

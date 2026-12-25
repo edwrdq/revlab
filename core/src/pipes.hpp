@@ -91,7 +91,7 @@ class PipeNet {
     bool own = false;     // no other share touches this reservoir: step_share hands over the gas itself
     Got got = {};
   };
-  struct Pipe { int first = 0, n = 0; double dx = 0; End end[2]; double wall_K = 300, heat_W = 0; PipeSpec spec; };
+  struct alignas(128) Pipe { int first = 0, n = 0; double dx = 0; End end[2]; double wall_K = 300, heat_W = 0; PipeSpec spec; };
   std::vector<Pipe> pipes;
 
   explicit PipeNet(const GasModel& g, bool single = false) : gas_(g), single_(single) {}
@@ -102,6 +102,9 @@ class PipeNet {
   // Call after the last add and before the first step. Pipes meet only in reservoirs, so shares of them can be stepped
   // at the same time. cuts: the first pipe of each share after the first one.
   void finish(std::vector<size_t> cuts = {});
+  // Leaves a page of memory unused before the next pipe. Between the pipes of two threads: a processor reads ahead up to the
+  // end of a page, so without this one thread keeps taking the first cells of the other away from it, in every array.
+  void part() { total_ += kGap; gaps_++; }
 
   // Largest stable step at the given Courant number, from the state after the last step.
   double max_dt(double cfl = 0.85) const { return cfl / speed_; }
@@ -119,7 +122,7 @@ class PipeNet {
   double y_burned(int pipe, int i) const { return get(d_.yb, f_.yb, idx(pipe, i)); }
   double y_fuel(int pipe, int i) const { return get(d_.yf, f_.yf, idx(pipe, i)); }
   double area(int pipe, double face) const;  // face counts from 0 to n
-  int cells() const { return total_; }
+  int cells() const { return total_ - gaps_ * kGap; }
   void set_wall(int pipe, double wall_K);
   // Adds fuel to one cell: mass and the energy it brings (liquid fuel brings less than vapour).
   void inject(int pipe, int cell, double kg, double energy_J, double burned_kg = 0);
@@ -132,13 +135,15 @@ class PipeNet {
   template <class F> auto with(F&& f) const { if (single_) f(f_); else f(d_); }
   size_t idx(int pipe, int i) const { return size_t(pipes[size_t(pipe)].first + i); }
   struct EndRef { int pipe, side; };
+  std::vector<EndRef> common_;  // ends at reservoirs that more than one share touches
   struct alignas(64) Share { size_t first, last; double speed; std::vector<EndRef> shut, open, part, in; };  // the lists are scratch
   template <class Real> void step_cells(Cells<Real>& c, Share& q, double dt);
   template <class Real> void ghosts(Cells<Real>& c, size_t first, size_t last);
   template <class Real> void ends(Cells<Real>& c, Share& q, double dt);
   GasModel gas_;
   bool single_;
-  int total_ = 0;
+  static constexpr int kGap = 1024;  // of 4 bytes each at least
+  int total_ = 0, gaps_ = 0;
   double speed_ = 1;
   std::vector<Share> share_;
   Cells<double> d_;
