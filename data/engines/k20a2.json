@@ -13,7 +13,7 @@
   "phasing_rpm_deg": [[1500, 20], [2500, 35], [4500, 40], [6000, 32], [7400, 25], [8400, 18]],
   "runner_mm": 340, "runner_d0_mm": 45.3, "runner_d1_mm": 44.6, "plenum_L": 3.0, "throttle_mm": 62, "duct_mm": 500, "duct_d_mm": 70,
   "header_mm": 380, "header_d0_mm": 38.5, "header_d1_mm": 41.5, "header_pairs": [[1, 4], [2, 3]], "secondary_mm": 350, "secondary_d_mm": 47,
-  "collector_L": 0.35, "pipe_mm": 2000, "pipe_d_mm": 54, "pipe_loss": 2.5, "muffler_L": 14, "muffler_pipe_mm": 300, "tail_mm": 500, "tail_d_mm": 54,
+  "collector_L": 0.35, "pipe_mm": 2000, "pipe_d_mm": 48, "pipe_loss": 2.5, "muffler_L": 14, "muffler_pipe_mm": 300, "tail_mm": 500, "tail_d_mm": 48,
   "octane": 96, "afr": 12.8, "idle_rpm": 800, "redline_rpm": 7900, "limit_rpm": 8100,
   "inertia_kg_m2": 0.15, "recip_kg": 0.55
 }
