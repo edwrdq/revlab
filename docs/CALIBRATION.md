@@ -132,6 +132,78 @@ The K20A2 exhaust table would fix the header test and give the K20A2 clear peaks
 So the law stays. Taking the odd table out of five because it gives the wanted answer would be shaping the result. **This is still the best lead there is:** a trustworthy exhaust flow curve of a stock K20A2 head, from 1 to 10 mm lift, would decide it. More sources: https://www.dsmtuners.com/threads/4g63-cylinder-head-flow-bench-results.170275/ and a B-series table found by search, both read as search results.
 
 
+## Breathing study (December 2026)
+
+Question: a longer header does not lower the torque peak, the F20C makes 198 of 240 hp, and peak torque is 4 to 13% low on all four reference engines. Is there one shared fault? **None was found. No physics and no constant changed.** What follows is why.
+
+### Waves in the header are right
+
+`revlab-tool ports <engine.json> <rpm> [header mm]` logs the pressure at both valves against crank angle and splits it into the wave leaving the exhaust valve and the one coming back. By hand: ride down the pipe at u + c and back at c - u through the gas in it. Stage 14 repeats this.
+
+| Header, engine of the header test | 3000 rpm: solved / by hand | 5000 rpm | 6000 rpm |
+|---|---|---|---|
+| 400 mm | 1.16 / 1.52 ms | 2.25 / 2.26 | 2.26 / 2.26 |
+| 600 mm | 2.35 / 2.47 | 3.17 / 2.95 | 3.26 / 3.18 |
+| 900 mm | 3.60 / 3.71 | 4.10 / 4.21 | 4.80 / 4.58 |
+| 1200 mm | 4.87 / 4.89 | 5.61 / 5.54 | 5.62 / 5.44 |
+
+At 400 mm and 3000 rpm the suction returns into the crest that is still leaving. The formula 2L/c with still gas gives 1.1 to 4.0 ms, up to half of the true time, since the gas moves at up to half the speed of sound.
+
+The header also tunes where it should. The speed with the least burned gas left behind is 5000, 4500, 4000, 3500 and 3000 rpm for 400, 500, 600, 750 and 900 mm. At 6000 rpm the 900 mm header has its next tuned speed: residual gas falls from 3.1 to 1.7% and filling rises from 1.059 to 1.088. That is where this engine's 330 mm runner peaks already, so the peak stays.
+
+The intake was held against a published curve: Honda's Fig. 16 for the K20A gives best filling at about 5600, 5100, 4500, 4100 and 3700 rpm for runners of 300 to 700 mm (https://global.honda/en/technical-review/PDF/012-2/012-2_45e.pdf, read off the figure). The header test's engine with cam 0 and a 100 mm port added gives 5000, 5250, 4750, 4250 and 3750, on a 250 rpm grid.
+
+### One suspect at a time
+
+Constants as frozen. Header: change of the torque peak from 400 to 900 mm; the test wants -100 or lower.
+
+| Change | Header | K20A2 torque | K20A2 power |
+|---|---|---|---|
+| none | +17 rpm | 136.5 lb-ft at 6835 | 188.5 hp at 7750 |
+| exhaust pipe friction × 0.5 / intake × 0.5 | +23 / +16 | | 190.6 at 8250 / 189.8 at 8000 |
+| exhaust pipe heat × 0.5 / intake heat 0 | +18 / +43 | - / 140.3 | 187.9 / 192.5 at 8250 |
+| all extra loss heads × 0.5 | +15 | 140.0 | 194.0 at 8000 |
+| collector volume × 0.3 | +22 | | 187.5 |
+| collector passes on no momentum / all of it | +64 / +21 | 131.3 / 136.5 | 180.3 at 7500 / 188.9 at 8000 |
+| open end 0 / 1.2 radii longer, instead of 0.6 | +17 / +95 | 138.5 at 6076 / 139.1 at 6735 | 189.3 at 7750 / 188.1 at 8000 |
+| exhaust valve flow × 0.85 / × 1.15 | -28 / +45 | | 183.3 at 7500 / 192.0 at 8250 |
+| intake valve flow × 0.9 / × 1.12 | +766 / +3 | 133.0 / 141.4 at 6944 | 181.2 at 8000 / 195.0 at 8250 |
+| wall heat during gas exchange × 0.5 | +51 | 139.2 | 192.3 at 8000 |
+| fuel takes none / all of its heat from the air (now half) | +15 / +29 | 131.0 / 142.3 at 6793 | 182.7 / 194.6 at 7750 |
+| pipe cells of 6 and 7 mm | +15 | 136.1 at 6795 | 188.0 at 8000 |
+| intake cam 10° / 20° earlier, valve flow 1.08 | +738 / +710 | 140.8 / 136.3 | 191.9 at 7500 / 184.4 at 7250 |
+| cam events as on cam cards (below) | +163 | 134.1 at 6988 | 188.2 at 8000 |
+
+**Cam events.** The one place where the shared physics may be off. The model's lift law has a 278° lobe open for 229° at 1 mm. Cam cards for the K20 say duration is given at 0.10 mm and is 0.86 of that at 1 mm, or 239° (298 and 258°, 294 and 246°: https://kelfordcams.com/product/honda-k-series-camshaft; 316 and 274°, 312 and 270°: a dealer's listing of the 179-C). A law with powers 2, 5 and 8 and its duration at 0.10 mm matches both numbers. It gains nothing and moves both K20A2 peaks away from the real ones, out of their limits. It isn't used: those are aftermarket cams, and no source says at which lift Honda's 278° is meant. **An open point, not a proven fault.**
+
+**Fuel.** With all of the evaporation heat taken from the air all three failing numbers but the header's would pass (K20A2 194.6 hp and 142.3 lb-ft, F20C 206.0 hp, Renesis High Power 147.4 lb-ft). It is the only change that lifts all engines, and it is wrong. From none to all the K20A2's torque grows 8.6%. Engines measured with both systems fill up to 9% better with direct injection, which takes nearly all of the heat from the air, than with port injection (SAE 2002-01-0839, read as a search result). So port injection can't be near "all". Half stays.
+
+### So why are they low?
+
+Three different reasons, not one:
+- **K20A2:** it breathes enough, 1.09 at 7500 rpm. Its friction, 3.1 bar there, is high because the fit used it to hold the power peak below 7900 rpm.
+- **F20C:** follows the K20A2 at 1.05 times its power. Its cams, runner and header are estimates and stay as they are.
+- **Renesis, both:** fill to about 1.0. They lose 18 to 22% of the fuel's heat to the walls and burn slowly, about 48° from 10 to 90%.
+
+### Recalibration
+
+None. Nothing in the physics changed, and earlier fits had already searched the ranges.
+
+### Runs of the blind engines in this study
+
+Constants and estimates as frozen in all of them.
+
+5. **F20C,** commit ebc2838, 2500 to 9000 rpm in steps of 500: 198.0 hp at 8000, 139.5 lb-ft at 6500.
+6. **F20C,** port pressure logged at 6750 rpm (185.7 N m, filling 1.064) and 8250 rpm (171.1 N m, 1.080).
+7. **F20C,** 5500 to 9500 in steps of 250, unchanged: 198.2 hp at 8250, 141.6 lb-ft at 6298 (parabola through the points).
+8. **F20C,** cam events as on cam cards: 197.6 hp at 8250, 135.8 lb-ft.
+9. **F20C,** intake valve flow × 1.09, the level most measured heads show: 204.3 hp at 8000, 143.7 lb-ft. This would pass by 0.1%, but takes the K20A2 out of its speed limits.
+10. **F20C,** all evaporation heat from the air: 206.0 hp at 8000, 148.0 lb-ft.
+11. **Renesis Standard Power,** commit ebc2838, 2500 to 9000 in steps of 500: 197.0 hp at 8000, 142.9 lb-ft at 6000.
+12. Both in the full test suite at ebc2838: 198.2 hp and 141.6 lb-ft; 197.0 hp and 142.9 lb-ft.
+
+Renesis High Power, unchanged and with one change each, 4500 to 9000 in steps of 500: 141.3 lb-ft, 220.3 hp unchanged; port flow 0.80 instead of 0.72: 143.1, 226.9; 0.64: 138.5, 210.3; all evaporation heat from the air: 147.4, 227.3; half the wall heat during gas exchange: 142.7, 218.2; half the extra loss heads: 143.4, 229.1; half the runner friction: 142.1, 223.9.
+
 ## Rotary engines
 
 ### Estimates, written before the first run of any rotary (R3)

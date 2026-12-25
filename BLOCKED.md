@@ -22,6 +22,14 @@ Checked and ruled out, on the K20A2: heat transfer in the intake (already 1.7 ti
 
 A measured F20C cam card and manifold drawings would settle the second point.
 
+**December 2026, three more attempts, constants as frozen** ("Breathing study" in `docs/CALIBRATION.md`):
+
+| Attempt | F20C | Why it isn't used |
+|---|---|---|
+| Cam events as on K20 cam cards, 10° longer at 1 mm lift | 197.6 hp | no gain, and the lift at which Honda states its duration is unknown |
+| Intake valve flow × 1.09, as measured heads show | 204.3 hp, passes by 0.1% | takes the K20A2 out of its own speed limits |
+| All of the fuel's evaporation heat taken from the air | 206.0 hp, passes | contradicts the measured gain of direct over port injection |
+
 ## 2. Stage 5: a longer header moves the torque peak to lower rpm
 
 **Header 400 to 900 mm moves the peak by +18 rpm, from 5951 to 5968. The test wants at least 100 rpm lower.** The same test for the intake runner passes, by 636 rpm.
@@ -33,6 +41,12 @@ A measured F20C cam card and manifold drawings would settle the second point.
 5. Other engines, 400 to 900 mm: K20A2 6847 to 6099 (as the test wants), flat-4 5831 to 3197 (as the test wants), single stays at 2500, the lowest speed run; inline-6 5191 to 5769, V8 4813 to 5666, V12 5770 to 5899 (the wrong way).
 
 6. Other physics, same test: header friction and heat down 30%, collector volume × 0.3 and × 2, runner friction × 2, intake flow × 1.09: +13 to +23 rpm. Exhaust flow shaped like the one K20A2 bench table: -164 rpm, which would pass, but four other measurements contradict that table's low-lift values (0.62 of the law against 0.93 to 1.18), so it is not used.
+
+**December 2026, more attempts:**
+
+7. The wave itself. Its return to the exhaust valve is within 7.4% of a hand calculation for 600 to 1200 mm at 3000 to 6000 rpm, and each longer header clears the cylinder best at a lower speed, 5000 down to 3000 rpm. Stage 14 tests both. So the header physics is right.
+8. Collector momentum none or all: +64 and +21 rpm. Open ends 0 or 1.2 radii longer: +17 and +95.
+9. Cam events as on K20 cam cards: +163. Exhaust valve flow × 0.85: -28. Half the wall heat during gas exchange: +51. All evaporation heat from the air: +29. Finer grid: +15.
 
 **Best explanation.** The header does what it should, but the peak belongs to the intake. In the test's engine the longer header raises mean torque from 2500 to 4500 rpm by 5.3% and lowers it from 7000 to 9000 rpm by 2.3%. The 330 mm runner puts a strong peak at 5850 rpm, and the header isn't strong enough to move it. With a 200 mm runner instead, the peak goes 5047, 3783, 3097, 2500 rpm for 400, 650, 900 and 1200 mm.
 
@@ -59,6 +73,12 @@ For a short time the test passed because it ran without variation while the app 
 2. Turbulence of the slot by the same law as in the pistons, in place of a wall friction estimate: best corner 128 lb-ft at 5500 rpm. The burn went from 109 to 61 degrees.
 3. A runner for each intake port instead of one wide pipe for all: best corner 140 lb-ft at 5500 rpm.
 4. Fit of all five constants inside their ranges, 34 runs: 141.5 lb-ft. All five end on the edge of their range.
+
+**December 2026, three more attempts,** 4500 to 9000 rpm in steps of 500, 141.3 lb-ft unchanged:
+
+1. Port flow coefficient 0.80 instead of 0.72: 143.1 lb-ft, on the limit. No measured flow of a side port was found, and 0.72 was written before any run.
+2. Half the wall heat while the ports are open: 142.7. Half the extra pipe losses: 143.4. Neither has a source.
+3. All of the fuel's evaporation heat from the air: 147.4, passes. It contradicts measured engines, see "Breathing study" in `docs/CALIBRATION.md`.
 
 **Best explanation.** Two things, both about 5 to 10%:
 - Too much heat goes to the walls: 18 to 22% of the fuel's energy. The rotor takes 8%, where NASA's fitted model has 4.5%.

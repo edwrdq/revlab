@@ -83,3 +83,8 @@
 - **Live picture:** an own rasteriser in software with at most 540 lines, 256 colours and ordered dithering, on 2 threads. The V12 takes about 8 ms.
 - **Render** traces rays: direct light, hard shadows, two mirror bounces, a chequered floor, four rays per pixel (after Whitted, CACM 23(6), 1980; triangle test of Möller and Trumbore, 1997). It works at the lowest priority on its own threads, line by line, and any change to the view or model cancels it. Its 255 colours are picked by median cut (Heckbert 1982). A fixed colour cube was tried first and gave green and purple bands. The saved PNG has the full colours.
 - **Cut faces are hatched in red**, and what stands in front of the cut is left out.
+
+## Improvement run, December 2026
+
+- **Breathing: no physics changed.** The study in `docs/CALIBRATION.md` found no shared fault. One change, all evaporation heat from the air, would have passed two failing tests and is contradicted by measurements, so it isn't used. Because nothing changed, the piston reference of R0 and the frozen constants in R3 stay too.
+- **Stages 14 to 17** hold the new tests: breathing, proof of the sound, temperature, driving. `check.sh` runs them like the others.

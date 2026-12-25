@@ -8,13 +8,13 @@
 # If CMake is not on PATH, set CMAKE to its full path.
 set -u
 cd "$(dirname "$0")"
-LAST_STAGE=13
+LAST_STAGE=14
 JOBS=${JOBS:-4}; [ "$JOBS" -gt 4 ] && JOBS=4
 long=(); stages=()
 for a in "$@"; do
   case $a in
     --long) long=(--long) ;;
-    [0-9]|1[0-3]|R[0-4]) stages+=("$a") ;;
+    [0-9]|1[0-9]|R[0-4]) stages+=("$a") ;;
     *) echo "usage: ./check.sh [stage] [--long]"; exit 2 ;;
   esac
 done

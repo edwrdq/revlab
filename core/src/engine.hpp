@@ -151,6 +151,8 @@ class Engine {
   int last_closed() const { return last_closed_; }
   double ivc_angle(int cyl) const { return ivc_[size_t(cyl)]; }
   double evo_angle() const { return evo_; }
+  int header_pipe(int cyl) const { return header_[size_t(s_.pipe_of(cyl))]; }                          // number in net()
+  int runner_pipe(int cyl) const { return runner_[size_t(s_.pipe_of(cyl) * s_.ports_per_rotor())]; }  // the first, when a rotor has several
   double header_length_m(int cyl) const { return net_.pipes[size_t(header_[size_t(s_.pipe_of(cyl))])].spec.length_m; }
   // rotary: leakage of the seal at a chamber's trailing apex over that of a sound one
   std::vector<double> seal_wear;

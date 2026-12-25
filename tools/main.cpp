@@ -10,6 +10,7 @@
 #include "scenes.hpp"
 #include "sound_check.hpp"
 #include "tables.hpp"
+#include "waves.hpp"
 #include <chrono>
 #include <vector>
 
@@ -19,6 +20,7 @@ static int usage() {
                   "  sweep <engine.json> [from to step]   full-load power and torque\n"
                   "  fingerprint [engine.json...]  solved numbers at full precision, to compare two versions of the code\n"
                   "  solve <engine.json> <rpm> [throttle]  one speed, solved until cycles repeat\n"
+                  "  ports <engine.json> <rpm> [header mm]   pressure at the valves over one cycle, as CSV, and the header's echo\n"
                   "  wav <engine.json> <idle|rev|slow|limiter|pull|lift> <out.wav>   the live engine's sound\n"
                   "  live <engine.json> [rpm]  speed of the live engine on this computer\n"
                   "  listen <file.wav> [rpm [degrees per cycle]]   faults in a recording; with a steady speed also aliasing\n"
@@ -61,6 +63,21 @@ int main(int argc, char** argv) {
         const auto r = rl::sweep(s, t, rl::Calibration(), {2000, 4000, 6000}, 4);
         for (auto& e : r) printf("%s %.0f torque %.12g ve %.12g pmax %.12g Texh %.12g NO %.12g spark %.12g residual %.12g\n", s.id.c_str(), e.rpm, e.torque_Nm, e.ve, e.p_max_Pa, e.T_exhaust_K, e.NO_ppm, e.spark_deg, e.residual);
       }
+      return 0;
+    }
+    if (c == "ports" && argc > 3) {
+      rl::EngineSpec s = rl::EngineSpec::load(argv[2]);
+      if (argc > 4) s.header_mm = atof(argv[4]);
+      rl::Engine* e = nullptr;
+      const auto r = rl::solve_speed(s, std::make_shared<const rl::Tables>(rl::Tables::load(std::string(REVLAB_ROOT) + "/data/tables.bin")), rl::Calibration(), atof(argv[3]), {}, &e);
+      const std::unique_ptr<rl::Engine> own(e);
+      const auto g = rl::log_ports(*e);
+      const auto x = rl::header_echo(g);
+      printf("# %s, %.0f rpm, header %.0f mm: %.1f N m, filling %.3f, residual gas %.2f%%\n", s.name.c_str(), r.rpm, 1e3 * g.header_m, r.torque_Nm, r.ve, 100 * r.residual);
+      printf("# %.2f bar leaves the exhaust valve at %.0f deg, %.2f bar is back at %.0f deg, %.2f ms later. By hand: %.2f ms at u + c and c - u, %.2f ms for 2L/c\n", x.sent_bar, x.sent_deg, x.back_bar, x.back_deg, 1e3 * x.solved_s, 1e3 * x.ridden_s, 1e3 * x.still_s);
+      printf("deg,p_cyl_bar,p_exhaust_bar,out_bar,back_bar,T_exhaust_K,u_exhaust_m_s,p_intake_bar,T_intake_K,u_intake_m_s,lift_exhaust,lift_intake\n");
+      int last = -1;
+      for (auto& q : g.row) if (int(q.deg) != last) { last = int(q.deg); printf("%d,%.4f,%.4f,%.4f,%.4f,%.0f,%.1f,%.4f,%.0f,%.1f,%.3f,%.3f\n", last, q.p_cyl / 1e5, q.p_ex / 1e5, q.out, q.back, q.T_ex, q.u_ex, q.p_in / 1e5, q.T_in, q.u_in, q.lift_ex, q.lift_in); }
       return 0;
     }
     if ((c == "solve" && argc > 3) || (c == "wav" && argc > 4) || (c == "live" && argc > 2)) {
