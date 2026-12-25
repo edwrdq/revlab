@@ -51,6 +51,7 @@ class Live {
   std::atomic<double> hold_rpm{0};     // above 0: a dynamometer holds this speed
   bool hiss = true;  // the noise of the jet. Off only to look for faults it would cover
   std::atomic<double> pull_rpm_s{0};   // above 0: the dynamometer lets the speed rise at this rate, from hold_rpm
+  std::atomic<bool> fuel{true};        // off: the injectors stay shut, whatever the speed
 
   // ---- readouts, any thread ----
   std::atomic<double> rpm{0}, torque_Nm{0}, plate{0}, manifold_Pa{0}, spark_deg{0}, seconds{0}, peak_out{0};

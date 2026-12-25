@@ -146,3 +146,49 @@ At 4100 rpm and full throttle the V12 is still almost one evenly spaced series o
 - So the test plays every engine with only the hiss switched off, and also plants ten steps of -30 dB in each sound. It must find 90% of them. It finds all 280, and no others.
 - For the same reason this table has no column for clicks. In the wav files the detector also marks single peaks of hiss: 10 in the V12 lift, for example.
 - A change of grid used to tick, because the new engine did not know the last speed of the gas at the walls. It is carried over now: the largest step at the change is 0.99 of the largest elsewhere.
+
+## 3. From the burn to the speaker
+
+Followed through the code in December 2026. Line numbers are those of the commit that added this section. One sound sample is one step of the engine, 1/48000 s.
+
+| Step | What happens | Where |
+|---|---|---|
+| 1. Block | The sound thread asks for 96 samples | `core/src/audio.cpp:61`, `core/src/app.cpp:202` |
+| 2. Sample | The live engine takes one step of the same `Engine` that Solve uses | `core/src/live.cpp:212`, `core/src/engine.cpp:523` |
+| 3. Burn | A flame front eats the fresh gas; two zones, pressure from the first law | `core/src/cylinder.cpp:300`, pressure at 402 |
+| 4. Blowdown | The valve or port opens by its cam or geometry | `core/src/engine.cpp:302`, flow at `core/src/pipes.cpp:437` |
+| 5. Pipes | The pulse runs through header, collector, pipe, muffler and tailpipe: 1D gas dynamics with friction and heat | `core/src/engine.cpp:333`, `core/src/pipes.cpp:342` |
+| 6. Mouth | The outside air answers the moving gas with its mass and radiation loss; the volume flow out of the mouth is read | `core/src/pipes.cpp:353`, `core/src/live.cpp:216` |
+| 7. Air | Sound pressure is the change of that flow: p = ρ/(4πr) dQ/dt, for both tailpipes and the intake mouth, each with its delay | `core/src/live.cpp:256` to 264 |
+| 8. Limits of the ear and the grid | High pass 20 Hz, low pass 9 kHz | `core/src/live.cpp:266` |
+| 9. Limiter | Turns the sound down ahead of a peak above 0.855 of full scale | `core/src/live.cpp:272` to 275 |
+| 10. Device | A ring of 16 ms, the volume, the sound card | `core/src/audio.cpp:35` |
+
+Steps 6 to 10 read no setting of the engine but the tailpipe's diameter and area, for the hiss. Speed, throttle, spark, fuel, header length and the number of cylinders reach the sound only through the gas.
+
+### What is not solved live
+
+- **Hiss of the jet** (`live.cpp:162`): random noise. Its strength and pitch follow the solved speed at the mouth by Lighthill's law. Turbulence itself is far too fine to solve.
+- **Differences between cylinders and cycles** (`engine.cpp:84` to 88, 162, 193 and 358): drawn at random with the sizes in the table above. They change the engine, not the sound.
+- **Spark:** a map in speed and pressure (`live.cpp:127`), corrected all the time by the search Solve uses (`live.cpp:131`). The answer comes a few cycles late.
+- **Burned gas and ignition delay:** read from tables solved ahead, `data/tables.bin`.
+- **Turbulence, wall heat, friction and wall loss in the pipes:** laws with constants, as in Solve.
+- **Idle valve, rev limiter and pedal** (`live.cpp:189`, 193, 179): controllers, as in a car's computer. Idle also moves the spark.
+- **Collectors, plenum and muffler chambers** are volumes without waves inside. The muffler has no packing.
+- **Outside:** open air, no walls, floor or car. The noise of the metal, valves, gears and turbo wheels is missing.
+- **Above 9 kHz** little is left but hiss, since the cells are 28 mm or longer.
+
+No recording and no oscillator is used. The one sine wave in the code (`app.cpp`, command `sound sine`) is a test tone.
+
+### Proof
+
+Stage 15 tests this on every run:
+
+| Test | Result |
+|---|---|
+| Fuel cut at 4000 rpm, speed held | no burns; the pressure jump as the exhaust valve opens falls from 0.50 to 0.07 bar; the sound falls 14.6 dB. What is left is air being pumped. With fuel again the old wave comes back within 1% |
+| Spark 15° later, no other change | the wave is 57% different, 1.7 dB louder. The same engine twice: 0% |
+| Header 900 instead of 400 mm | the wave is 64% different |
+| The sound made a second time in the test, from the solved flows at the mouths alone | the same to -152 dB, for the K20A2, V8 and Renesis |
+
+**Nothing was found to be faked, so nothing had to be fixed.** One thing was added: the live engine can shut its injectors at any speed, which the first test needs.

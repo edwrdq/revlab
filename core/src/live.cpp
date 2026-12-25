@@ -191,7 +191,7 @@ void Live::control(double dt) {
   } else e.idle_air = idle_i_;
   // limiter: fuel off above the limit, back on 2% below
   if (hold <= 0) { if (r > spec_.limit_rpm) cut_ = 1; else if (r < 0.98 * spec_.limit_rpm) cut_ = 0; } else cut_ = 0;
-  e.fuel_on = cut_ == 0;
+  e.fuel_on = cut_ == 0 && fuel.load(std::memory_order_relaxed);
   limiting.store(cut_ != 0, std::memory_order_relaxed);
   // the map reads the manifold pressure as an engine computer does, averaged over 50 ms. Its ripple, read at whatever
   // moment this runs, would shake the spark at frequencies that have nothing to do with the engine.
