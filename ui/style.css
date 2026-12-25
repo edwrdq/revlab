@@ -72,6 +72,19 @@ input[type=color] { width: 36px; padding: 2px; }
 .solid #screen:active { cursor: grabbing; }
 #shown { min-width: 98px; text-align: center; }
 #screen { position: relative; flex: 1; min-height: 0; background: #000; overflow: hidden; }
+#drive { flex: none; padding: 3px; display: grid; gap: 3px; }
+#gauges { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+.gauge { padding: 1px 4px 2px; line-height: 1.2; white-space: nowrap; overflow: hidden; }
+.gauge span { display: block; font-size: 13px; }
+.gauge b { font-size: 16px; } .gauge i { font-style: normal; font-size: 13px; }
+.gauge.cold { background: #c4d4f4; } .gauge.warn { background: #ffd75e; } .gauge.hot { background: #a00000; color: #fff; }
+.tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.tools .slide input { width: 110px; } .value { min-width: 38px; text-align: right; }
+#drive { position: relative; } #cooling[aria-expanded=true] { border-color: #55606a #eef2f5 #eef2f5 #55606a; background: #98a3ad; }
+#cooling-tools { position: absolute; z-index: 4; right: 3px; bottom: calc(100% + 3px); padding: 6px 8px; display: grid; gap: 4px; }
+.small { display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
+.small input { width: 52px; text-align: right; }
+#why { margin: 0; padding: 0 6px; min-height: 19px; font-weight: 700; color: #a00000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #screen canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
 #view { image-rendering: pixelated; }
 .pad { padding: 8px; display: flex; flex-direction: column; gap: 4px; flex: 1 1 0; min-height: 0; }
@@ -101,6 +114,7 @@ dialog .row { display: flex; gap: 6px; align-items: center; margin: 10px 12px 0;
   #form { padding: 6px 8px; gap: 5px; }
   .end { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 }
+@media (max-width: 1399px) { #gauges { grid-template-columns: repeat(4, minmax(0, 1fr)); } .tools .slide { padding: 0 2px; } .tools .slide input { width: 62px; } }
 @media (max-width: 1099px) {
   main { height: auto; min-height: 100vh; }
   .desk { grid-template-columns: minmax(0, 1fr); }

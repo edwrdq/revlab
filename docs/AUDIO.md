@@ -153,27 +153,27 @@ Followed through the code in December 2026. Line numbers are those of the commit
 
 | Step | What happens | Where |
 |---|---|---|
-| 1. Block | The sound thread asks for 96 samples | `core/src/audio.cpp:61`, `core/src/app.cpp:202` |
-| 2. Sample | The live engine takes one step of the same `Engine` that Solve uses | `core/src/live.cpp:212`, `core/src/engine.cpp:523` |
+| 1. Block | The sound thread asks for 96 samples | `core/src/audio.cpp:61`, `core/src/app.cpp:224` |
+| 2. Sample | The live engine takes one step of the same `Engine` that Solve uses | `core/src/live.cpp:224`, `core/src/engine.cpp:533` |
 | 3. Burn | A flame front eats the fresh gas; two zones, pressure from the first law | `core/src/cylinder.cpp:300`, pressure at 402 |
-| 4. Blowdown | The valve or port opens by its cam or geometry | `core/src/engine.cpp:302`, flow at `core/src/pipes.cpp:437` |
-| 5. Pipes | The pulse runs through header, collector, pipe, muffler and tailpipe: 1D gas dynamics with friction and heat | `core/src/engine.cpp:333`, `core/src/pipes.cpp:342` |
-| 6. Mouth | The outside air answers the moving gas with its mass and radiation loss; the volume flow out of the mouth is read | `core/src/pipes.cpp:353`, `core/src/live.cpp:216` |
-| 7. Air | Sound pressure is the change of that flow: p = ρ/(4πr) dQ/dt, for both tailpipes and the intake mouth, each with its delay | `core/src/live.cpp:256` to 264 |
-| 8. Limits of the ear and the grid | High pass 20 Hz, low pass 9 kHz | `core/src/live.cpp:266` |
-| 9. Limiter | Turns the sound down ahead of a peak above 0.855 of full scale | `core/src/live.cpp:272` to 275 |
+| 4. Blowdown | The valve or port opens by its cam or geometry | `core/src/engine.cpp:313`, flow at `core/src/pipes.cpp:437` |
+| 5. Pipes | The pulse runs through header, collector, pipe, muffler and tailpipe: 1D gas dynamics with friction and heat | `core/src/engine.cpp:344`, `core/src/pipes.cpp:342` |
+| 6. Mouth | The outside air answers the moving gas with its mass and radiation loss; the volume flow out of the mouth is read | `core/src/pipes.cpp:353`, `core/src/live.cpp:228` |
+| 7. Air | Sound pressure is the change of that flow: p = ρ/(4πr) dQ/dt, for both tailpipes and the intake mouth, each with its delay | `core/src/live.cpp:284` to 292 |
+| 8. Limits of the ear and the grid | High pass 20 Hz, low pass 9 kHz | `core/src/live.cpp:294` |
+| 9. Limiter | Turns the sound down ahead of a peak above 0.855 of full scale | `core/src/live.cpp:300` to 303 |
 | 10. Device | A ring of 16 ms, the volume, the sound card | `core/src/audio.cpp:35` |
 
 Steps 6 to 10 read no setting of the engine but the tailpipe's diameter and area, for the hiss. Speed, throttle, spark, fuel, header length and the number of cylinders reach the sound only through the gas.
 
 ### What is not solved live
 
-- **Hiss of the jet** (`live.cpp:162`): random noise. Its strength and pitch follow the solved speed at the mouth by Lighthill's law. Turbulence itself is far too fine to solve.
-- **Differences between cylinders and cycles** (`engine.cpp:84` to 88, 162, 193 and 358): drawn at random with the sizes in the table above. They change the engine, not the sound.
-- **Spark:** a map in speed and pressure (`live.cpp:127`), corrected all the time by the search Solve uses (`live.cpp:131`). The answer comes a few cycles late.
+- **Hiss of the jet** (`live.cpp:166`): random noise. Its strength and pitch follow the solved speed at the mouth by Lighthill's law. Turbulence itself is far too fine to solve.
+- **Differences between cylinders and cycles** (`engine.cpp:84` to 88, 173, 204 and 369): drawn at random with the sizes in the table above. They change the engine, not the sound.
+- **Spark:** a map in speed and pressure (`live.cpp:129`), corrected all the time by the search Solve uses (`live.cpp:133`). The answer comes a few cycles late.
 - **Burned gas and ignition delay:** read from tables solved ahead, `data/tables.bin`.
-- **Turbulence, wall heat, friction and wall loss in the pipes:** laws with constants, as in Solve.
-- **Idle valve, rev limiter and pedal** (`live.cpp:189`, 193, 179): controllers, as in a car's computer. Idle also moves the spark.
+- **Turbulence, wall heat, friction and wall loss in the pipes:** laws with constants, as in Solve. The walls' temperatures are live since stage 16 (`docs/TEMPERATURE.md`). They reach the sound only through the gas.
+- **Idle valve, rev limiter and pedal** (`live.cpp:197`, 201, 187): controllers, as in a car's computer. Idle also moves the spark.
 - **Collectors, plenum and muffler chambers** are volumes without waves inside. The muffler has no packing.
 - **Outside:** open air, no walls, floor or car. The noise of the metal, valves, gears and turbo wheels is missing.
 - **Above 9 kHz** little is left but hiss, since the cells are 28 mm or longer.

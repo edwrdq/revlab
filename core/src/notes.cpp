@@ -57,7 +57,7 @@ std::string wear_note(const EngineSpec& s, const std::vector<double>& ring, cons
 }
 std::string power_note(const EngineSpec& s, const Live& e) {
   const auto& g = e.gauge; char b[200] = "";
-  if (g.melted.load()) return s.rotary() ? "The housing has melted through. REPAIR fits a new engine." : "A piston has melted through. REPAIR fits new ones.";
+  if (g.melted.load()) return s.rotary() ? "The housing has melted through. REPAIR fits new parts." : "The head or a piston has melted through. REPAIR fits new parts.";
   if (!e.fuel.load()) return "The fuel is cut.";
   if (e.limiting.load()) return "The rev limiter cuts the fuel.";
   double worst = 0.03;

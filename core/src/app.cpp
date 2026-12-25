@@ -510,7 +510,7 @@ Json App::state() {
     Json e = Json::object();
     e.set("id", live_code_ == code_ ? model_.base_id() : "").set("name", live_name_).set("cycle_deg", s.cycle_deg()).set("rpm", live_->rpm.load()).set("torque_Nm", live_->torque_Nm.load()).set("throttle", live_->plate.load())
      .set("manifold_bar", live_->manifold_Pa.load() / 1e5).set("spark_deg", live_->spark_deg.load()).set("redline_rpm", s.redline_rpm).set("limit_rpm", limit_rpm_)
-     .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("threads", live_->threads()).set("load", load_).set("note", note_).set("fresh", live_code_ == code_).set("gauges", gauges()).set("why", power_note(s, *live_));
+     .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("threads", live_->threads()).set("load", load_).set("note", note_).set("fresh", live_code_ == code_).set("gauges", gauges()).set("why", audio_.running() ? power_note(s, *live_) : "At rest. Rev it, open the throttle or turn the sound on.");
     r.set("engine", e);
   }
   const auto s = job_.now();

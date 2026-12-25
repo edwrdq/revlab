@@ -94,21 +94,53 @@ on('ask-discard', () => appWindow.destroy());
 on('ask-cancel', () => askClose.close());
 
 // ---- engine ----
-const rev = el<HTMLButtonElement>('rev');
+const rev = el<HTMLButtonElement>('rev'), pedal = el<HTMLInputElement>('pedal'), brake = el<HTMLInputElement>('brake');
 let held = false;
 function pressed(down: boolean): void {
   if (down === held) return;
   held = down; rev.classList.toggle('down', down);
-  void command(`throttle ${down ? 1 : 0}`);
+  void command(`throttle ${down ? 1 : Number(pedal.value) / 100}`);  // let go, it returns to where the slider stands
 }
 rev.addEventListener('pointerdown', (e) => { rev.setPointerCapture(e.pointerId); pressed(true); });
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const) rev.addEventListener(t, () => pressed(false));
 // The space bar revs too, unless it belongs to a button or a field.
-const free = (e: Event): boolean => !(e.target instanceof HTMLInputElement) && (!(e.target instanceof HTMLButtonElement) || e.target === rev) && !document.querySelector('dialog[open]');
+const free = (e: Event): boolean => !(e.target instanceof HTMLInputElement && e.target.type !== 'range') && (!(e.target instanceof HTMLButtonElement) || e.target === rev) && !document.querySelector('dialog[open]');
 addEventListener('keydown', (e) => { if ((e.code === 'Space' || (e.code === 'Enter' && e.target === rev)) && free(e)) { e.preventDefault(); if (!e.repeat) pressed(true); } }, true);
 addEventListener('keyup', (e) => { if ((e.code === 'Space' || (e.code === 'Enter' && e.target === rev)) && free(e)) { e.preventDefault(); pressed(false); } }, true);
 addEventListener('blur', () => pressed(false));
 on('sound', () => send(`SOUND,${last?.session.sound ? 'OFF' : 'ON'}`));
+// ---- driving ----
+pedal.addEventListener('input', () => { if (!held) void send(`THROTTLE,${pedal.value}`); });
+brake.addEventListener('input', () => void send(`BRAKE,${brake.value}`));
+const cooling = (on_: boolean): void => { el('cooling-tools').hidden = !on_; el('cooling').setAttribute('aria-expanded', String(on_)); };
+on('cooling', () => cooling(el('cooling-tools').hidden));
+el('cooling-menu').addEventListener('keydown', (e) => { if (e.key === 'Escape') { cooling(false); el('cooling').focus(); } });
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-fan]')) b.addEventListener('click', () => void send(`FAN,${b.dataset['fan']}`));
+on('start-cold', () => send('START,COLD')); on('start-warm', () => send('START,WARM'));
+const stand = (['air', 'radiator', 'thermostat', 'warmup'] as const).map((id) => ({ id, field: el<HTMLInputElement>(`s-${id}`) }));
+for (const { id, field: f } of stand) {          // a number counts when it is entered or left, as in the form
+  const done = (): void => { if (!f.dataset['draft']) return; const v = f.value.trim(); if (v) { delete f.dataset['draft']; void send(`${id.toUpperCase()},${v}`); } else setTimeout(() => { if (!f.value.trim()) delete f.dataset['draft']; }, 150); };
+  f.addEventListener('input', () => { f.dataset['draft'] = '1'; }); f.addEventListener('focus', () => f.select()); f.addEventListener('blur', done);
+  f.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') delete f.dataset['draft']; });
+}
+const words = { '': '', cold: ', cold', warn: ', watch it', hot: ', danger' };
+function showDrive(s: State): void {
+  const q = s.session, g = s.engine?.gauges ?? [], box = el('gauges');
+  while (box.children.length < g.length) { const d = document.createElement('div'); d.className = 'gauge in'; d.append(document.createElement('span'), document.createElement('b')); box.append(d); }
+  g.forEach((x, k) => {
+    const d = box.children[k] as HTMLElement, b = d.children[1]!, t = `${x.name} ${x.v}${x.unit === '%' ? '' : ' '}${x.unit}${words[x.state]}`;
+    if (d.title === t) return;
+    d.title = t; d.id = `g-${x.id}`; d.className = `gauge in ${x.state}`; d.children[0]!.textContent = x.name;
+    const unit = document.createElement('i'); unit.textContent = x.unit === '%' ? '%' : ` ${x.unit}`; b.replaceChildren(x.v, unit);
+  });
+  text('why', s.engine?.why || '\u00a0');
+  if (!held && !pedal.matches(':active')) pedal.value = String(Math.round(100 * q.throttle));
+  if (!brake.matches(':active')) brake.value = String(Math.round(100 * q.brake));
+  text('pedal-value', `${Math.round(100 * q.throttle)}%`); text('brake-value', `${Math.round(100 * q.brake)}%`);
+  const now = { air: q.air_C, radiator: Math.round(100 * q.radiator), thermostat: q.thermostat_C, warmup: q.warmup };
+  for (const { id, field: f } of stand) if (!f.dataset['draft'] && f.value !== String(now[id])) f.value = String(now[id]);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-fan]')) b.setAttribute('aria-pressed', String(b.dataset['fan'] === q.fan));
+}
 on('solve', () => send(last?.session.solving ? 'STOP' : 'SOLVE'));
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), tellCalm = (): void => void command(`still ${calm.matches ? 1 : 0}`);
 calm.addEventListener('change', tellCalm); tellCalm();
@@ -208,7 +240,7 @@ async function show(): Promise<void> {
     text('shown', v.show ? `${v.unit_word} ${v.show}` : `All ${v.unit_word.toLowerCase()}s`);
     el('prev').setAttribute('aria-label', `Previous ${v.unit_word.toLowerCase()}`); el('next').setAttribute('aria-label', `Next ${v.unit_word.toLowerCase()}`);
     text('pressure-name', `${v.unit_word === 'Rotor' ? 'Chamber' : 'Cylinder'} pressure, bar, by ${v.unit_word === 'Rotor' ? 'shaft' : 'crank'} angle`);
-    showSolid(s); view.words(s);
+    showSolid(s); showDrive(s); view.words(s);
     if (q.log_rev !== seen.log) {
       const r = await ask<{ lines: LogLine[]; rev: number }>('log'); seen.log = r.rev;
       log.replaceChildren(...r.lines.map((l) => { const d = document.createElement('div'); d.textContent = l.t || '\u00a0'; if (l.bad) d.className = 'bad'; return d; }));

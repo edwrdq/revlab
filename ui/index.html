@@ -60,6 +60,24 @@
         <button id="render" class="go">Render</button><button id="save-picture" disabled aria-label="Save picture">Save…</button>
       </div>
       <div class="in" id="screen" tabindex="0" role="img"><canvas id="view" width="720" height="540"></canvas><canvas id="over"></canvas></div>
+      <div id="drive" role="group" aria-label="Driving">
+        <div id="gauges" role="group" aria-label="Gauges"></div>
+        <div class="tools">
+          <label class="slide" for="pedal">Throttle <input type="range" id="pedal" min="0" max="100" step="1" value="0"><span id="pedal-value" class="value">0%</span></label>
+          <label class="slide" for="brake">Load <input type="range" id="brake" min="0" max="100" step="1" value="0"><span id="brake-value" class="value">0%</span></label>
+          <span class="gap"></span>
+          <div id="cooling-menu"><button id="cooling" aria-expanded="false" aria-controls="cooling-tools">Cooling</button>
+            <div class="out" id="cooling-tools" role="group" aria-label="Cooling" hidden>
+          <label class="small" for="s-air">Air, °C <input id="s-air" inputmode="decimal"></label>
+          <label class="small" for="s-radiator">Radiator, % <input id="s-radiator" inputmode="decimal"></label>
+          <label class="small" for="s-thermostat">Thermostat, °C <input id="s-thermostat" inputmode="decimal"></label>
+          <label class="small" for="s-warmup">Heat speed, × <input id="s-warmup" inputmode="decimal"></label>
+          <span class="small">Fan <span class="join" role="group" aria-label="Fan"><button data-fan="OFF">Off</button><button data-fan="ON">On</button><button data-fan="AUTO">Auto</button></span></span>
+          <span class="small">Start <span class="join" role="group" aria-label="Start"><button id="start-cold">Cold</button><button id="start-warm">Warm</button></span></span>
+            </div></div>
+        </div>
+        <p id="why" role="status">&nbsp;</p>
+      </div>
     </section>
     <section class="out" id="right" aria-label="Results">
       <h2>Power and torque</h2>

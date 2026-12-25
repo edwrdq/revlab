@@ -14,11 +14,13 @@ export interface AudioState {
 }
 export interface EngineState {
   id: string; name: string; rpm: number; torque_Nm: number; throttle: number; manifold_bar: number; spark_deg: number;
-  redline_rpm: number; limit_rpm: number; limiting: boolean; coarseness: number; cells: number; load: number; note: string; fresh: boolean;
+  redline_rpm: number; limit_rpm: number; limiting: boolean; coarseness: number; cells: number; load: number; note: string; fresh: boolean; gauges: Gauge[]; why: string;
 }
+export interface Gauge { id: string; name: string; v: string; unit: string; state: '' | 'cold' | 'warn' | 'hot' }
 export interface SessionState {
   log_rev: number; form_rev: number; result_rev: number; title: string; status: string; solving: boolean; solved: boolean; stale: boolean;
   dirty: boolean; file: string; sound: boolean; code: string;
+  throttle: number; brake: number; air_C: number; radiator: number; thermostat_C: number; warmup: number; fan: string;
 }
 export interface SolidState { inside: boolean; edges: boolean; explode: number; finish: string; paint: string; zoom: number; yaw: number; pitch: number; select: number; fresh: boolean; triangles: number; render: string; share: number; axes: number[] }
 export interface ViewState {

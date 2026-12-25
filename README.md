@@ -4,6 +4,8 @@ An engine simulator for the desktop. You set the size and shape of a petrol engi
 
 - 15 example engines: Honda K20A2 and F20C, a single, an inline-6, a flat-4, a cross-plane V8, a V12, both US versions of the Mazda Renesis, the turbocharged 13B-REW, and rotaries with one to four rotors
 - Live engine with sound, full pulls, rev limiter, knock and the wear it causes
+- Live temperatures: cold starts, warm-up, thermostat, radiator, fan, overheating and its damage
+- Gauges, throttle and an adjustable load, and one line that says what is costing power
 - Solve: power and torque curves, then temperature, pressure, gas speed, metal temperature and stress over a whole cycle
 - A 3D model built from the same numbers, with section, exploded view and ray-traced stills
 - Fuel and ignition maps, turbocharger, header and runner lengths, cams, ports, share codes and files
@@ -36,10 +38,11 @@ If CMake is not on your PATH, set `CMAKE` to its full path first.
 1. Pick an engine under **Example engines**, or change numbers in the **Model** column.
 2. Press **Sound off** to turn the sound on. The engine idles.
 3. Hold **Hold to rev**, or the space bar.
-4. Press **Solve** for the curves. The fields follow after about half a minute.
-5. Choose **Temperature**, **Pressure**, **Velocity**, **Stress** or **Solid model**. In the solid model, drag to turn, scroll to zoom, click a part to select it.
+4. Under the picture, set **Throttle** and **Load** and watch the gauges. Blue is cold, amber is worth watching, red does damage. Below them stands what costs power, if something does. **Cooling** has the air temperature, radiator, thermostat, fan, cold or warm start, and **Heat speed**, which makes only the heat run faster.
+5. Press **Solve** for the curves. The fields follow after about half a minute.
+6. Choose **Temperature**, **Pressure**, **Velocity**, **Stress** or **Solid model**. In the solid model, drag to turn, scroll to zoom, click a part to select it.
 
-Everything can be typed too. `HELP` lists the commands, for example `BORE,90`, `PULL` or `EXAMPLE,v12`.
+Everything can be typed too. `HELP` lists the commands, for example `BORE,90`, `PULL`, `EXAMPLE,v12`, `START,COLD` or `BRAKE,50`.
 
 ### Without the window
 
@@ -104,7 +107,7 @@ Don't use it to choose parts for a real engine. In particular:
 - **The made-up examples** (single, inline-6, flat-4, V8, V12, and the one, three and four rotor rotaries) match no real engine.
 
 **Left out of the physics:**
-- Cold start, warm-up and changing metal temperature. Coolant and oil are fixed.
+- Richer mixture and later spark in a cold engine, oil pressure, and wear from cold oil. Solve is always warm and well cooled.
 - Fuel spray and wall film. Fuel is petrol only, treated as iso-octane with an octane number. No diesel, no direct injection, no lean stratified burning.
 - CO and unburned fuel at the tailpipe. NO is worked out.
 - Valve spring motion. Above the speed where valves would float you get a warning, not float.
@@ -116,7 +119,7 @@ Don't use it to choose parts for a real engine. In particular:
 - The fields are two-dimensional cuts. Their average pressure and heat release are those of the main model; the swirl of gas across the cut is not there. They are solved at one speed, for one cylinder; other cylinders show the same picture at their own angle.
 - Stress is linear and uses round numbers for the metals. It shows where parts are loaded, not when they break.
 - The live engine uses a coarser grid than Solve and agrees with it within about 10% of torque.
-- How much cylinders and cycles differ is estimated. So is how fast knock wears the engine.
+- How much cylinders and cycles differ is estimated. So is how fast knock and overheating wear the engine, and most sizes of the cooling system ([TEMPERATURE](docs/TEMPERATURE.md)). All cylinders share one set of temperatures.
 - In the solid model, everything the solver uses has its true size. Walls, bolts, belts, covers and the pan are drawn to look right.
 
 ## Where things are
@@ -127,7 +130,7 @@ Don't use it to choose parts for a real engine. In particular:
 | `src-tauri/` | window, a thin shell in Rust |
 | `ui/` | page, plain TypeScript, HTML and CSS |
 | `data/` | engines, chemistry tables |
-| `docs/` | [CALIBRATION](docs/CALIBRATION.md), [AUDIO](docs/AUDIO.md), [FIELDS](docs/FIELDS.md), [SPECS](docs/SPECS.md) |
+| `docs/` | [CALIBRATION](docs/CALIBRATION.md), [AUDIO](docs/AUDIO.md), [TEMPERATURE](docs/TEMPERATURE.md), [FIELDS](docs/FIELDS.md), [SPECS](docs/SPECS.md) |
 | `revlab-pack/`, `revlab-rotary/` | the briefs this was built from, with reference data |
 
 Why things are done as they are: [DECISIONS.md](DECISIONS.md). Sources and licences: [CREDITS.md](CREDITS.md). State of the work: [PROGRESS.md](PROGRESS.md).

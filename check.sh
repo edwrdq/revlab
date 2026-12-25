@@ -8,7 +8,7 @@
 # If CMake is not on PATH, set CMAKE to its full path.
 set -u
 cd "$(dirname "$0")"
-LAST_STAGE=16
+LAST_STAGE=17
 JOBS=${JOBS:-4}; [ "$JOBS" -gt 4 ] && JOBS=4
 long=(); stages=()
 for a in "$@"; do

@@ -68,8 +68,9 @@ export class Viewport {
     g.font = `13px ${FONT}`;
     if (v.min !== undefined && v.max !== undefined && w > 560) g.fillText(`min ${num(v.min)}   max ${num(v.max)}`, 168, 18);
     if (v.levels.length) {
-      BAND.slice().reverse().forEach((c, i) => { g.fillStyle = c; g.fillRect(12, 44 + 24 * i, 22, 24); });
-      g.fillStyle = '#fff'; v.levels.forEach((x, i) => g.fillText(num(x), 42, 44 + 24 * (9 - i)));
+      const b = Math.max(14, Math.min(24, Math.floor((h - 124) / 9)));  // lower in a small window, so that the axes fit below
+      BAND.slice().reverse().forEach((c, i) => { g.fillStyle = c; g.fillRect(12, 44 + b * i, 22, b); });
+      g.fillStyle = '#fff'; v.levels.forEach((x, i) => g.fillText(num(x), 42, 44 + b * (9 - i)));
     }
     g.textAlign = 'right';
     const rpm = s.engine && s.engine.fresh ? `${Math.round(s.engine.rpm / 10) * 10} rpm` : '';
