@@ -10,7 +10,7 @@
     "high": { "intake": { "duration_deg": 288, "lift_mm": 12.15, "centre_deg": 98 }, "exhaust": { "duration_deg": 284, "lift_mm": 11.1, "centre_deg": 100 } }
   },
   "crossover_rpm": 5850,
-  "runner_mm": 300, "runner_d0_mm": 48, "runner_d1_mm": 44, "plenum_L": 3.0, "throttle_mm": 62, "duct_mm": 450, "duct_d_mm": 72,
+  "runner_mm": 306, "runner_d0_mm": 48, "runner_d1_mm": 44, "plenum_L": 0.8, "throttle_mm": 62, "duct_mm": 450, "duct_d_mm": 72,
   "header_mm": 400, "header_d0_mm": 38, "header_d1_mm": 42, "header_pairs": [[1, 4], [2, 3]], "secondary_mm": 350, "secondary_d_mm": 48,
   "collector_L": 0.35, "pipe_mm": 2000, "pipe_d_mm": 60, "pipe_loss": 2.5, "muffler_L": 18, "muffler_pipe_mm": 300, "tail_mm": 500, "tail_d_mm": 60,
   "octane": 96, "afr": 12.8, "idle_rpm": 850, "redline_rpm": 9000, "limit_rpm": 9100,
