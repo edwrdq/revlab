@@ -1,6 +1,6 @@
 # Blocked
 
-Seven tests fail. All are left failing, with their limits unchanged.
+Six tests fail, and are left failing with their limits unchanged. The seventh, number 6, passes since the live engine has temperatures, though nothing was done about it.
 
 ## 1. Stage 6: F20C blind, peak power
 
@@ -54,6 +54,8 @@ A measured F20C cam card and manifold drawings would settle the second point.
 
 ## 3. Stage 7: half orders of a cross-plane V8 over a flat-plane V8
 
+Since the live engine has temperatures: 15.9 dB. The numbers below are from before.
+
 **16.5 dB against a lower limit of 20.** It passed with 76 dB while all headers had the same length. Then the live engine got individual header lengths, as asked. In a flat-plane V8 they put 1.4% of the energy at half orders; the cross-plane V8 has 62%.
 
 1. One source of variation at a time: header lengths alone 17.2 dB. All others alone pass: valve flow 32.1, cycles 38.5, cylinder burn 46.9, fuel 53.6, second bank's pipe 61.2 dB.
@@ -99,7 +101,9 @@ Neither was used. A lower heat range or a longer runner would pass the test, but
 
 ## 6. Stage 7: throttle to sound of the 4-rotor
 
-**66.0 ms against a limit of 50.** The V12 (30.2) and the Renesis (49.9) pass. The 4-rotor has peripheral ports, idles unevenly on residual gas, and is caught at 800 to 1,100 rpm. The test takes the slowest of four openings: 43 ms in the engine, 23 in the buffers.
+**Now 48.4 ms, so it passes. It was 66.0 ms against a limit of 50 up to ebc2838.** Nothing was changed for it: the walls and pipes of the live engine now have other temperatures at idle, so the four openings find other charges. As point 3 shows, a late first fire can come back with any change.
+
+What follows was written when it failed. The V12 (30.2) and the Renesis (49.9) pass. The 4-rotor has peripheral ports, idles unevenly on residual gas, and is caught at 800 to 1,100 rpm. The test takes the slowest of four openings: 43 ms in the engine, 23 in the buffers.
 
 1. Shorter buffers, 37 to 23 ms in all. They now keep 5 ms in hand for the V12 on a busy computer. Even with none the engine alone would use 43 of the 50.
 2. Eight other openings: 15 to 27 ms in the engine, 38 to 50 with buffers. So most are inside the limit, and a few are not.
@@ -108,6 +112,8 @@ Neither was used. A lower heat range or a longer runner would pass the test, but
 **Best explanation.** It is the engine, not the sound path. The idle speed stays at 1,500 rpm: a tuning course gives about that for heavily ported 13Bs (https://www.hpacademy.com/courses/practical-standalone-tuning/adaptronic-step-6-idle-tuning/). Changing it, or the four moments the test picks, would pass by choosing the answer.
 
 ## 7. Stage 13: the two Renesis versions sound alike
+
+Since the live engine has temperatures: 0.76 dB. The numbers below are from before.
 
 **0.93 dB apart against a limit of 2.** The test compares every pair of presets in third octaves, at idle and at 4,000 rpm, full throttle. The next closest pair, inline-6 and V12, is 2.99 dB apart. All others are above 4.7.
 

@@ -75,7 +75,13 @@ export class App {
   async find(css) { const e = await this.call('POST', this.session + '/element', { using: 'css selector', value: css }); return Object.values(e)[0]; }
   // Scrolled to first, as a user would.
   async click(css) { await this.js(`document.querySelector(arguments[0])?.scrollIntoView({ block: 'nearest' })`, css); return this.call('POST', `${this.session}/element/${await this.find(css)}/click`, {}).catch((e) => { throw new Error(`${css}: ${e.message}`); }); }
-  async type(css, text) { const id = await this.find(css); await this.call('POST', `${this.session}/element/${id}/clear`, {}); return this.call('POST', `${this.session}/element/${id}/value`, { text }); }
+  // The form is drawn again after every entry, on a busy computer a moment late. A field replaced between finding it and typing is looked up again.
+  async type(css, text) {
+    for (let i = 0; ; i++) {
+      try { const id = await this.find(css); await this.call('POST', `${this.session}/element/${id}/clear`, {}); return await this.call('POST', `${this.session}/element/${id}/value`, { text }); }
+      catch (e) { if (i > 3 || !/stale element/.test(e.message)) throw e; await sleep(200); }
+    }
+  }
   // A real key press or release, through the window's own input path.
   async key(k, down) { return this.call('POST', this.session + '/actions', { actions: [{ type: 'key', id: 'keys', actions: [{ type: down ? 'keyDown' : 'keyUp', value: k }] }] }); }
   async text(css) { return this.call('GET', `${this.session}/element/${await this.find(css)}/text`); }

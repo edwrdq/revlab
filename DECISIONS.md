@@ -71,7 +71,7 @@
 - **A changed engine is built beside the running one** and warmed for a quarter second. The two swap within one 2 ms block. Speed carries over.
 - **Solve keeps off the fast cores while there is sound**, from the moment sound starts, also when Solve is already running.
 - **Valve float** is a warning only: Solve reckons with valves that follow their cams. The springs' limit is 6,500 m/s2 at the nose of the lift with a 35 mm valve, less in proportion with bigger ones. Estimate, placed so that the F20C, the fastest revving engine here as sold, reaches 94% of it at its limiter.
-- **The page's window tests** change only how they find a control when the page changes. What they check and their limits stay.
+- **The page's window tests** change only how they find a control when the page changes. What they check and their limits stay. The driver looks a field up again when the form was redrawn between finding it and typing.
 
 ## The rendered block (stage 12)
 - **Everything is built in C++** from the model: closed bodies of turned, extruded, lofted and swept shapes in millimetres. No model files. They move with the same crank angle, valve lifts and rotor motion that the solver uses, and the tests compare the two.

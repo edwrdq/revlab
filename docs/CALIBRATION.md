@@ -202,6 +202,12 @@ Constants and estimates as frozen in all of them.
 11. **Renesis Standard Power,** commit ebc2838, 2500 to 9000 in steps of 500: 197.0 hp at 8000, 142.9 lb-ft at 6000.
 12. Both in the full test suite at ebc2838: 198.2 hp and 141.6 lb-ft; 197.0 hp and 142.9 lb-ft.
 
+And in the work on temperature and driving (stages 16 and 17), again unchanged and only to see that nothing moved:
+
+13. **Both,** Solve from 2000 rpm in steps of 250, kept as the reference in `data/reference/dyno_phase_a.txt`: F20C 198.2 hp at 8250, 141.6 lb-ft at 6250. Standard Power 193.6 hp and 142.9 lb-ft at 6000, up to its redline of 7500 only.
+14. **Both,** live engine, five speeds each, before (`data/reference/live_phase_a.txt`) and after the heat masses, throttle open and warm: F20C 0.04 to -0.50%, Standard Power -0.36 to -0.55%.
+15. **Both,** in the tests of stage 16: Solve at 3000, 6000 and 7500 rpm and live at redline, at every run of that stage; with `--long` at all of those speeds.
+
 Renesis High Power, unchanged and with one change each, 4500 to 9000 in steps of 500: 141.3 lb-ft, 220.3 hp unchanged; port flow 0.80 instead of 0.72: 143.1, 226.9; 0.64: 138.5, 210.3; all evaporation heat from the air: 147.4, 227.3; half the wall heat during gas exchange: 142.7, 218.2; half the extra loss heads: 143.4, 229.1; half the runner friction: 142.1, 223.9.
 
 ## Rotary engines

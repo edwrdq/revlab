@@ -10,7 +10,7 @@ cargo build --release --manifest-path src-tauri/Cargo.toml     # needs CMake: on
 ```
 On this computer CMake is in `.toolchain/cmake/bin/cmake`. `./check.sh 0` finds it by itself and builds everything too.
 
-In the window: choose an engine under **Example engines**, press **Sound off** to turn the sound on, hold **Hold to rev** or the space bar. `PULL` in the command line runs a full pull, `HOLD,6000` holds a speed, `THROTTLE,30` a part throttle. **Solve** gives the curves and fields. **Solid model** shows the engine. `HELP` lists everything. More in `README.md`.
+In the window: choose an engine under **Example engines**, press **Sound off** to turn the sound on, hold **Hold to rev** or the space bar. Throttle, load and cooling are under the picture, with the gauges. `PULL` in the command line runs a full pull, `HOLD,6000` holds a speed, `THROTTLE,30` a part throttle. **Solve** gives the curves and fields. **Solid model** shows the engine. `HELP` lists everything. More in `README.md`.
 
 ## Listen to files
 Not in git. In `sounds/` on this computer:
@@ -29,17 +29,36 @@ The three port types on two rotors are `renesis_std` (side), `rotor2_bridge` and
 Make them again: `node tests/app/record.mjs sounds/after v8 v12` through the window, or `./build/revlab-tool wav data/engines/<engine>.json <idle|rev|slow|limiter|pull|lift> <out.wav>`. The ones from before need commit `5c62fa1`.
 
 ## Now
-All stages are built: part 1 (0 to 7), rotary (R0 to R4) and part 2 (8 to 13). **Seven tests fail** and are left failing, with what was tried in `BLOCKED.md`:
+All stages are built: part 1 (0 to 7), rotary (R0 to R4), part 2 (8 to 13) and the improvement run of December 2026 (14 to 17). **Six tests fail** and are left failing, with what was tried in `BLOCKED.md`:
 
 | Stage | Measured | Limit |
 |---|---|---|
 | 5: longer header lowers the torque peak | up by 18 rpm | down by 100 |
 | 6: F20C blind, power | 198.2 hp | 204 |
-| 7: cross-plane over flat-plane V8, half orders | 16.5 dB | 20 |
-| 7: throttle to sound, 4 rotors | 66.0 ms | 50 |
+| 7: cross-plane over flat-plane V8, half orders | 15.9 dB | 20 |
 | R3: Renesis High Power, torque | 141.5 lb-ft | 143.1 |
 | R4: pulse rate, 1 rotor at 4,000 rpm | third harmonic loudest | first |
-| 13: the two Renesis versions sound different | 0.93 dB | 2 |
+| 13: the two Renesis versions sound different | 0.76 dB | 2 |
+
+The seventh of the old list, throttle to sound of the 4-rotor, went from 66.0 to 48.4 ms (limit 50) without anything being done for it (`BLOCKED.md`, 6).
+
+### Improvement run, December 2026
+
+| Phase | State |
+|---|---|
+| A, breathing | Studied, every suspect isolated, **no shared fault found and no physics changed** (`docs/CALIBRATION.md`). The two breathing failures and the Renesis torque stay. Header length stays "unvalidated" |
+| B, sound | Traced from burn to speaker, nothing faked found (`docs/AUDIO.md`, 3). Stage 15 proves it |
+| C, temperature | Live heat masses, cooling circuit, cold oil, overheating (`docs/TEMPERATURE.md`). Stage 16 |
+| D, driving | Gauges, throttle and load, cooling panel, reason line. Stage 17 |
+
+Power and torque of the four reference engines, before (ebc2838) and after. They are the same, because phase A changed nothing and Solve doesn't use the live temperatures:
+
+| Engine | Power before | Power after | Target | Torque before | Torque after | Target |
+|---|---|---|---|---|---|---|
+| K20A2 | 188.5 hp at 7750 | 188.5 at 7750 | 200 at 7400 | 136.5 lb-ft at 6750 | 136.5 at 6750 | 142 at 6000 |
+| F20C, blind | 198.2 at 8250 | 198.2 at 8250 | 240 at 8300 | 141.6 at 6250 | 141.6 at 6250 | 153 at 7500 |
+| Renesis High Power | 220.3 at 8750 | 220.3 at 8750 | 238 at 8500 | 141.5 at 5750 | 141.5 at 5750 | 159 at 5500 |
+| Renesis Standard, blind | 197.0 at 8000 | 197.0 at 8000 | 197 at 7200 | 142.9 at 6000 | 142.9 at 6000 | 164 at 5000 |
 
 `./check.sh` takes about 25 minutes, more than the 5 the brief asks for. `./check.sh <stage>` is the quick way. The long tests need a quiet computer: with others busy, the K20A2 has had underruns once (23 in 10 minutes). The V12's load went over its 60% twice (61.1 and 60.5%). Since then the two gas threads no longer slow each other down, which took the V12 from 48.7 to 40.7% in the short test (`docs/AUDIO.md`).
 
@@ -86,11 +105,11 @@ Both K20A2 peak speeds pass by about 0.1% of power or torque: its curves are nea
 
 ### Stage 7
 - Live torque within 10% of Solve at five speeds, on each of the three live grids.
-- **Cross-plane over flat-plane V8, half orders: 16.5 dB, limit 20, fails** since headers have individual lengths. See `BLOCKED.md`.
+- **Cross-plane over flat-plane V8, half orders: 15.9 dB, limit 20, fails** since headers have individual lengths. See `BLOCKED.md`.
 - No clipping and no clicks in all seven engines at idle, half speed, redline and a throttle lift. All 280 planted clicks of -30 dB are found.
 - Aliasing at most -63.9 dB (V12, redline), limit -60.
 - V12 at redline: 41% of real time on the finest grid, no use of the heap in 10 s. Ten minutes each in the window, with 0 underruns and 60 fps: K20A2-sized four revved all the time, V12 at 8,200 rpm, 4 rotors at 9,000 rpm. `--long` repeats them.
-- Throttle to sound, limit 50: V12 30.2 ms, Renesis 49.9, **4 rotors 66.0, fails** (`BLOCKED.md`, 6).
+- Throttle to sound, limit 50: V12 30.2 ms, Renesis 49.8, 4 rotors 48.4, which failed with 66.0 before stage 16 (`BLOCKED.md`, 6).
 - Wall loss 0.89 to 1.12 of Kirchhoff's law. Open end within 0.04 of Levine and Schwinger.
 
 ### Rotary, R0 to R4
@@ -114,5 +133,12 @@ Both K20A2 peak speeds pass by about 0.1% of power or torque: its curves are nea
 - **11, window:** curves of a 2 L four in 8 s, fields 23 s more. On a busy computer with sound on, 76 to 80 s in all. No underruns during Solve, 60 fps.
 - **12, rendered block:** 190 engines looked at (presets, corners of the allowed sizes, every layout, turbos): all bodies closed, no two run through each other, headers and runners as long as the model says within 0.003%. V12: 93,840 triangles, 8 ms a frame. Ray-traced still 7 s.
 - **13:** all 15 presets solve, rev and render. The `.deb`, laid over `/usr` in a private view, and the AppImage both start, play, solve, render and save. **Windows and macOS are untested.**
+
+### Improvement run, stages 14 to 17
+- **14, breathing:** the echo of the header reaches the exhaust valve within 7.3% of hand calculation, over 9 cases. Every step of header length moves the speed that suits the header down by at least 500 rpm.
+- **15, sound:** no burns with the fuel off at 4,000 rpm, blowdown 13% of the fired one, sound 14.5 dB lower once the pipes are cold. Spark 15° later changes the wave by 55%, a 900 mm header by 65%. The sound made again from the solved flows alone differs by -151 dB.
+- **16, temperature:** heat in minus out equals heat stored to rounding (limit 1%), chamber heat within 0.85%. Cold starts settle within the thermostat's range. Radiator at 0.4 of the fitted size: boils, 42% torque lost at least. At 1.5: 96 °C, no damage. Oil at 0 °C: 2.5 times the friction. Air 30 K hotter: 7% less torque, 4 points less knock margin. Live torque within 0.7% of before at 20 speeds, Solve the same to 9 digits. Heat 20 times faster: same sound within 0.002 dB, same speed.
+- **17, driving:** each step of load costs at least 1,150 rpm at the same throttle. Six causes of lost power are named rightly, 12 healthy engines get no reason. In the window: cold, warm and overheating, looked at in `build/shots/17-{cold,warm,hot}.png`.
+- V12 at redline: 37.5% of real time in the short test, against 40.7 before stage 16.
 
 Memory stays far below 2 GB.
