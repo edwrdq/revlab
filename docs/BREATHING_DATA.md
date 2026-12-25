@@ -131,3 +131,103 @@ The solver's lobe has two numbers, lift and duration from first to last movement
 ### Order of the changes in part D
 
 1. Cams of both engines. 2. Intake and ports: runner, plenum, valve angle, K20A2 header bore. 3. Exhaust pipe bores.
+
+## D. Retest
+
+Full load, 250 rpm steps from 2000 rpm, constants as frozen. Groups add up from top to bottom. The rotaries' data didn't change; they were run again as a check.
+
+| | Power | Torque |
+|---|---|---|
+| **K20A2**, target | 200 hp at 7400 | 142 lb-ft at 6000 |
+| before | 188.5 at 7750 | 136.5 at 6750 |
+| 1. cams | 190.0 at 8000 | 137.3 at 2750 |
+| 2. ports, valve angle | 188.3 at 7750 | 137.2 at 2750 |
+| 3. exhaust pipe 48 mm, **now** | **177.9 at 8000** | **136.5 at 2750** |
+| **F20C**, target | 240 hp at 8300 | 153 lb-ft at 7500 |
+| before | 198.2 at 8250 | 141.6 at 6250 |
+| 1. cams | 197.8 at 8000 | 144.9 at 6250 |
+| 2. runner, plenum | 197.1 at 8000 | 143.6 at 6250 |
+| 3. exhaust pipe 57 mm, **now** | **195.7 at 8000** | **141.6 at 6250** |
+| **Renesis High Power**, target | 238 hp at 8500 | 159 lb-ft at 5500 |
+| before and now | 220.3 at 8750 | 141.5 at 5750 |
+| **Renesis Standard**, target | 197 hp at 7200 | 164 lb-ft at 5000 |
+| before and now | 197.0 at 8000 | 142.9 at 6000 |
+
+**Better data doesn't close the gap; it widens it a little.** All values are kept. What it shows:
+
+- **The K20A2 now fails stage 6**, in three places: power 177.9 (at least 180), power peak at 8000 (at most 7900), torque peak at 2750 (5100 to 6900). The solver's constants were fitted to the old, partly guessed K20A2, so part of its former agreement was the fit making up for wrong data. A new fit is a change of constants and not part of this study.
+- **The 48 mm exhaust costs 10 hp and rests on two forum posts.** It is the weakest of the new values and has the largest effect. Without it the K20A2 has 188.3 hp. It was chosen before the run and stays. A caliper on a stock 2002 pipe would settle it.
+- **The K20A2's torque peak jumps from 6750 to 2750 rpm** although the curve hardly moves: the low cam's hump, 137 lb-ft, is now just above the high cam's. Two humps of nearly equal height, as in part E.
+- **The F20C is not short because of its cams, runner, plenum or pipe.** Those estimates were close, and the four together move it by 1.3%.
+
+### What Honda's measurements say about the model
+
+Two things Honda measured on the F20C can be set beside the model. Both belong to the solver, so neither is changed here.
+
+| | Honda (H1) | Model | |
+|---|---|---|---|
+| Open area of the intake valves, 10 mm lift | 12.57 cm² | 11.06 | 12% low |
+| the same, 11.8 mm | 13.42 cm² | 11.52 | 14% low |
+| Friction at 4000 rpm | 1.51 bar | 1.73 | 15% high |
+| at 6000 rpm | 2.03 bar | 2.47 | 22% high |
+| at 8000 rpm | 2.93 bar | 3.20 | 9% high |
+
+If Honda's friction includes the work of pumping, which the paper doesn't say, the model is further off. As a what-if, outside the repository, with the new data: valve flow × 1.13 for both intake and exhaust, and friction lowered to Honda's at 8000 rpm.
+
+| What-if | K20A2 | F20C |
+|---|---|---|
+| Honda's valve flow | 185.6 hp at 8250 | 207.0 hp at 8000, 144.6 lb-ft |
+| Honda's friction | 182.8 hp at 8000 | 200.5 hp at 8000, 144.1 lb-ft |
+| both | 190.9 hp at 8250 | **211.8 hp at 8000, 147.0 lb-ft** |
+
+So **Honda's own flow and friction explain 16 of the 44 missing horsepower of the F20C**, more than all input data together. That would pass its test. It is evidence for a later change of the physics, for all engines at once and with a new fit; it isn't one.
+
+Check of the lobe rule: K20A2 lobes matched at 1 mm of lift (310 and 309°) instead of over the whole curve give 174.1 hp at 8250, so the rule chosen isn't what costs the power.
+
+### Tests that hold old numbers
+
+Stage R0 and one check of stage 16 compare the solver with numbers saved from the old engine files. They now read those files from `data/reference/engines`, with the same saved numbers and limits. So a change of the solver still shows, and a change of the data can't hide one.
+
+## E. Header length
+
+Question: stage 5 wants the torque peak at least 100 rpm lower with a 900 mm header than with 400. It comes 18 rpm higher. Is the wave wrong, or does the test compare two separate humps?
+
+**Neither. The wave is right, and the test reads the same hump twice.** That hump belongs to the intake runner, and the header can't move it. The header has a hump of its own, which moves down by over 2000 rpm, but in the test's engine it is always the lower one, so the test never sees it.
+
+Swept: 400 to 900 mm in steps of 50, speeds in steps of 125 rpm. Full torque curves are in `data/header_sweep/`, one file per engine: `test.csv` (the test's engine: plain 86 × 86 mm inline-4, 330 mm runner, no input data from this study), `test_runner200.csv` (the same with a 200 mm runner), `k20a2.csv` and `f20c.csv` with the new data.
+
+**The test's engine.** The header's gain is the torque at one length less the mean of all eleven lengths; the table has the speed where it is largest below 5500 rpm.
+
+| Header, mm | Peak of the whole curve | Header's gain is largest at | Largest hump under 5000 rpm |
+|---|---|---|---|
+| 400 | 189.3 N m at 5802 | 5000 rpm, +3.8 N m | 185.6 at 4917 |
+| 450 | 188.7 at 5814 | 4750, +4.5 | 186.6 at 4886 |
+| 500 | 187.7 at 5842 | 4500, +4.7 | 185.8 at 4877 |
+| 550 | 187.3 at 5853 | 4500, +4.8 | 184.4 at 4868 |
+| 600 | 189.0 at 5887 | 4125, +5.5 | 182.4 at 4879 |
+| 650 | 190.2 at 5875 | 3875, +6.3 | 182.1 at 3797 |
+| 700 | 191.0 at 5864 | 3750, +6.2 | 182.4 at 3769 |
+| 750 | 191.6 at 5850 | 3750, +5.9 | 182.1 at 3742 |
+| 800 | 191.5 at 5830 | 3000, +7.0 | 181.4 at 3726 |
+| 850 | 191.2 at 5818 | 2875, +9.9 | 180.1 at 3694 |
+| 900 | 191.5 at 5834 | 2750, +14.9 | 179.2 at 2870 |
+
+1. **The wave does what theory says.** Every longer header suits a lower speed, or the same one, from 5000 down to 2750 rpm. A 900 mm header gives 5.6% more torque than a 400 mm one from 2500 to 4500 rpm and 2.3% less from 7000 to 9000. Stage 14 has the travel time of the echo within 7.3% of hand calculation.
+2. **The peak stays on one hump.** At all eleven lengths the highest point lies between 5802 and 5887 rpm. It drifts smoothly by 85 rpm, up and back down, with no jump. A runner of 250 against 500 mm moves it by 636 rpm (stage 5).
+3. **Why it even creeps up:** the header's next higher resonance passes over that hump. It moves down too: its gain is at 6500 rpm for 600 mm, 5875 to 6125 for 700, 5625 for 800, and 5250 to 6000 for 900. That lifts the hump by 2 to 4 N m and leaves it where it is.
+4. **With a short runner the test would pass by far.** At 200 mm the intake's hump is no longer the highest. The peak then goes with the header, step by step: 5043, 4994, 4971, 4266, 4229, 3695, 3584, 3399, 3361, 3351, 3114 rpm. Same solver, same header, 1929 rpm lower.
+5. The test's 500 rpm steps are not the reason: on them the change is +18 rpm, on steps of 125 it is +32.
+
+**The two Hondas** show the same, and there two humps do mislead a test that looks at the highest point:
+
+| | 400 mm | 500 | 600 | 700 | 800 | 900 |
+|---|---|---|---|---|---|---|
+| K20A2, highest point, rpm | 2761 | 2730 | 2716 | 2279 | 2228 | 2730 |
+| K20A2, highest hump on the high cam, rpm | 7065 | 6920 | 6655 | 5923 | 5908 | 5919 |
+| K20A2, largest gain above 5500, rpm | 8125 | 7375 | 6375 | 5875 | 5875 | none |
+| F20C, highest point, rpm | 6163 | 6185 | 6139 | 6148 | 6157 | 6153 |
+| F20C, largest gain above 5500, rpm | 7875 | 7250 | 5875 and 9500 | 8250 and 5875 | none | none |
+
+Where two are given they are within 0.4 N m; the higher one is the next resonance coming down. Their high cams start at 5800 and 5850 rpm, so 5900 is the lowest a high-cam hump can go. The K20A2's low cam makes nearly the same torque as its high cam, so its highest point sits at 2200 to 2800 rpm whatever the header does. From 400 to 900 mm both lose 6 to 7% of their torque above 7000 rpm and gain about 1% from 2500 to 4500: again the right way round.
+
+**So the failure says something about the test's engine, not about the header physics.** The test asks for the highest point of the curve, and in that engine it isn't the header's. A test of the header's own gain would ask the question that is meant; stage 14 already has one. This test is unchanged and still fails.

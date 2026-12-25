@@ -208,6 +208,14 @@ And in the work on temperature and driving (stages 16 and 17), again unchanged a
 14. **Both,** live engine, five speeds each, before (`data/reference/live_phase_a.txt`) and after the heat masses, throttle open and warm: F20C 0.04 to -0.50%, Standard Power -0.36 to -0.55%.
 15. **Both,** in the tests of stage 16: Solve at 3000, 6000 and 7500 rpm and live at redline, at every run of that stage; with `--long` at all of those speeds.
 
+In the study of real engine data (`docs/BREATHING_DATA.md`), December 2026, constants as frozen unless it says otherwise:
+
+16. **F20C,** one input at a time through ranges written down before, 59 runs at 8300 rpm only: 191 to 202 hp, unchanged 197.8. The list is part B of the study.
+17. **F20C,** 2000 to 9500 in steps of 250, sourced data added in three steps: unchanged 198.2 hp at 8250 and 141.6 lb-ft at 6250; cams 197.8 at 8000 and 144.9; runner and plenum 197.1 and 143.6; exhaust pipe **195.7 hp at 8000, 141.6 lb-ft at 6250.** This is the F20C from here on. The values were committed (c6bfeeb) before the runs.
+18. **F20C,** new data, what-ifs outside the repository: valve flow × 1.13 as Honda measured 207.0 hp and 144.6 lb-ft; friction C 0.082, Honda's friction at 8000 rpm, 200.5 and 144.1; both 211.8 and 147.0. Not adopted: they are changes of the physics.
+19. **Standard Power,** unchanged, 2000 to 8500 in steps of 250: 197.0 hp at 8000, 142.9 lb-ft at 6000.
+20. **F20C,** new data, header 400 to 900 mm in steps of 50, 2000 to 9500 in steps of 125: `data/header_sweep/f20c.csv`.
+
 Renesis High Power, unchanged and with one change each, 4500 to 9000 in steps of 500: 141.3 lb-ft, 220.3 hp unchanged; port flow 0.80 instead of 0.72: 143.1, 226.9; 0.64: 138.5, 210.3; all evaporation heat from the air: 147.4, 227.3; half the wall heat during gas exchange: 142.7, 218.2; half the extra loss heads: 143.4, 229.1; half the runner friction: 142.1, 223.9.
 
 ## Rotary engines

@@ -98,3 +98,13 @@
 - **Gauge limits** (coolant blue below 60 °C, amber from 108, red from 118; oil 60, 145 and 160; exhaust 900 and 950; knock margin amber below 10%, red past trace knock) are estimates of where a driver should care. The piston gauge turns with the part nearest its own limit, which may be the head or the liner.
 - **Knock margin** is one minus the knock integral. Below zero it is the share of the charge that goes off by itself. An engine at its knock limit has none left, because its spark uses it up.
 - **The reason line** names the largest loss above 3%: cold oil, spark held back, thin air, leaking rings or seals. All but one come from the running engine. The share for worn apex seals only ranks it and is not shown.
+
+## Real engine data, December 2026
+- **The F20C's estimates may change now.** Until here they were fixed, so that its test stays blind. The task was to replace estimates with sourced data, so they were, in one go: sources first, values committed before any run (c6bfeeb), then run and kept, better or worse. Nothing was fitted to them. The test is still blind in that no value was chosen by its result.
+- **Order of sources:** Honda's own papers and the FIA's form, then owners who measured, then nothing: the estimate stays.
+- **Honda's Civic Type R stands in for the RSX Type S** where only its form has numbers. Same engine code, same power. Its headers differ, so they aren't used.
+- **The K20A2 got worse and fails its test in stage 6.** Its constants were fitted to the old data. Fitting again would be a change of constants, which this work was not to make. See `BLOCKED.md`, 8.
+- **The 48 mm exhaust of the K20A2 stays** though it rests on forum posts and costs 10 hp. Taking it back after seeing the result would be choosing by result.
+- **Honda's measured valve flow and friction are not used.** They contradict the solver's shared law and constant, and those are physics. Written up as a finding.
+- **Tests that compare with saved numbers read the engine files those numbers came from,** `data/reference/engines`. Limits and numbers are unchanged. Without this, stage R0 and stage 16 would report a change of the solver where only data changed.
+- **No other session's process is paused or slowed any more.** Long runs use idle priority, timed tests wait for a quiet machine.

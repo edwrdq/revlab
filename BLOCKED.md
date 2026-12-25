@@ -22,6 +22,8 @@ Checked and ruled out, on the K20A2: heat transfer in the intake (already 1.7 ti
 
 A measured F20C cam card and manifold drawings would settle the second point.
 
+**They were found (`docs/BREATHING_DATA.md`), and they settle it: the F20C's inputs are not the reason.** With owners' cam cards, Honda's own manifold drawing and volume, and a measured pipe it makes **195.7 hp at 8000 rpm**, 1.3% less than with the estimates. It now misses by 4.1%. Honda's paper points at the solver instead: its valve flow is 12 to 14% below what Honda measured at high lift, and its friction 9 to 22% above. With both as measured the F20C makes 211.8 hp and passes. Both are physics shared by all engines and would need a new fit, so they are left for a later decision.
+
 **December 2026, three more attempts, constants as frozen** ("Breathing study" in `docs/CALIBRATION.md`):
 
 | Attempt | F20C | Why it isn't used |
@@ -49,6 +51,8 @@ A measured F20C cam card and manifold drawings would settle the second point.
 9. Cam events as on K20 cam cards: +163. Exhaust valve flow × 0.85: -28. Half the wall heat during gas exchange: +51. All evaporation heat from the air: +29. Finer grid: +15.
 
 **Best explanation.** The header does what it should, but the peak belongs to the intake. In the test's engine the longer header raises mean torque from 2500 to 4500 rpm by 5.3% and lowers it from 7000 to 9000 rpm by 2.3%. The 330 mm runner puts a strong peak at 5850 rpm, and the header isn't strong enough to move it. With a 200 mm runner instead, the peak goes 5047, 3783, 3097, 2500 rpm for 400, 650, 900 and 1200 mm.
+
+**December 2026, full curves** for 400 to 900 mm in steps of 50 (`docs/BREATHING_DATA.md`, part E): the peak stays on one hump, 5802 to 5887 rpm, at all eleven lengths. The header's own gain moves from 5000 down to 2750 rpm, but its hump is always the lower one. With a 200 mm runner the peak follows the header, 5043 to 3114 rpm. This confirms the explanation above.
 
 **Decision: the test keeps its engine and stays failing.** The brief doesn't name one. I chose a plain 86 × 86 mm inline-4 before I knew the result. The K20A2, or the same engine with a short runner, would pass, but choosing the engine by the result would be bending the test. Nothing is left open here.
 
