@@ -1,0 +1,18 @@
+{
+  "id": "f20c",
+  "name": "Honda F20C, US",
+  "layout": "inline", "cylinders": 4,
+  "bore_mm": 87, "stroke_mm": 84, "rod_mm": 153, "compression": 11.0, "valve_angle_deg": 51,
+  "crank_pins_deg": [0, 180, 180, 0], "firing_order": [1, 3, 4, 2],
+  "intake_valves": 2, "exhaust_valves": 2, "intake_valve_mm": 36, "exhaust_valve_mm": 31,
+  "cams": {
+    "low":  { "intake": { "duration_deg": 240, "lift_mm": 8.0, "centre_deg": 108 },  "exhaust": { "duration_deg": 240, "lift_mm": 7.7, "centre_deg": 110 } },
+    "high": { "intake": { "duration_deg": 286, "lift_mm": 12.2, "centre_deg": 106 }, "exhaust": { "duration_deg": 284, "lift_mm": 11.4, "centre_deg": 110 } }
+  },
+  "crossover_rpm": 5850,
+  "runner_mm": 300, "runner_d0_mm": 48, "runner_d1_mm": 44, "plenum_L": 3.0, "throttle_mm": 62, "duct_mm": 450, "duct_d_mm": 72,
+  "header_mm": 400, "header_d0_mm": 38, "header_d1_mm": 42, "header_pairs": [[1, 4], [2, 3]], "secondary_mm": 350, "secondary_d_mm": 48,
+  "collector_L": 0.35, "pipe_mm": 2000, "pipe_d_mm": 60, "pipe_loss": 2.5, "muffler_L": 18, "muffler_pipe_mm": 300, "tail_mm": 500, "tail_d_mm": 60,
+  "octane": 96, "afr": 12.8, "idle_rpm": 850, "redline_rpm": 9000, "limit_rpm": 9100,
+  "inertia_kg_m2": 0.13, "recip_kg": 0.54
+}

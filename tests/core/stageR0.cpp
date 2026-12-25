@@ -1,7 +1,9 @@
 // The split between a working chamber and the rest must not change a piston engine. data/reference/piston_before.txt was
-// written by the commit before the split.
+// written by the commit before the split. The two Hondas have newer data since (docs/BREATHING_DATA.md); the files they had
+// then are in data/reference/engines.
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <map>
 #include <sstream>
 #include "engine.hpp"
@@ -18,7 +20,8 @@ TEST(R(0), "Piston engines unchanged") {
     std::istringstream l(line);
     std::string id; double rpm; l >> id >> rpm;
     if (id.empty()) continue;
-    const EngineReport r = solve_speed(EngineSpec::load(root_path("data/engines/" + id + ".json")), t, Calibration(), rpm);
+    const std::string then = root_path("data/reference/engines/" + id + ".json");
+    const EngineReport r = solve_speed(EngineSpec::load(std::ifstream(then).good() ? then : root_path("data/engines/" + id + ".json")), t, Calibration(), rpm);
     const std::map<std::string, double> now = {{"torque", r.torque_Nm}, {"ve", r.ve}, {"pmax", r.p_max_Pa}, {"Texh", r.T_exhaust_K}, {"NO", r.NO_ppm}, {"spark", r.spark_deg}, {"residual", r.residual}};
     std::string k; double was, off = 0;
     while (l >> k >> was) { off = std::max(off, std::fabs(now.at(k) / was - 1)); if (k == "torque") note("%s %.0f rpm: %.12g N m before, %.12g after", id.c_str(), rpm, was, now.at(k)); n++; }

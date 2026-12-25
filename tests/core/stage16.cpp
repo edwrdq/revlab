@@ -13,9 +13,12 @@ using namespace rl;
 namespace {
 std::shared_ptr<const Tables> tables() { static const auto t = std::make_shared<const Tables>(Tables::load(root_path("data/tables.bin"))); return t; }
 EngineSpec engine(const std::string& id) { return EngineSpec::load(root_path("data/engines/" + id + ".json")); }
-struct Set { double rpm = 0, throttle = 1, speedup = 20, radiator = 1, air_C = 25, stat_C = 78; bool cold = false; };
+// The engine as it was when data/reference/*_phase_a.txt was written. The two Hondas have newer data since (docs/BREATHING_DATA.md),
+// and those files say what the solver gave for the old. An engine whose data never changed has no copy there.
+EngineSpec engine_then(const std::string& id) { const std::string p = root_path("data/reference/engines/" + id + ".json"); return std::ifstream(p).good() ? EngineSpec::load(p) : engine(id); }
+struct Set { double rpm = 0, throttle = 1, speedup = 20, radiator = 1, air_C = 25, stat_C = 78; bool cold = false, then = false; };
 std::unique_ptr<Live> make(const std::string& id, const Set& s) {
-  auto e = std::make_unique<Live>(engine(id), tables(), Live::Spark::Inline, 0, 1, 1);
+  auto e = std::make_unique<Live>(s.then ? engine_then(id) : engine(id), tables(), Live::Spark::Inline, 0, 1, 1);
   e->speedup = s.speedup; e->radiator = s.radiator; e->ambient_K = s.air_C + kCelsius; e->thermostat_K = s.stat_C + kCelsius;
   e->start_heat(s.cold); e->throttle = s.throttle; e->hold_rpm = s.rpm;
   return e;
@@ -129,8 +132,8 @@ TEST(16, "Hotter intake air") {
 TEST(16, "Warm steady results are those from before") {
   const auto solve = torques("dyno_phase_a.txt"), live = torques("live_phase_a.txt");
   double ds[4] = {}, dl[4] = {}; std::vector<std::function<void()>> jobs;
-  for (int k = 0; k < 4; k++) for (double at : {3000.0, 6000.0, 7500.0}) jobs.push_back([&, k, at] { static std::mutex m; const double T = solve_speed(engine(kFour[k]), tables(), Calibration(), at).torque_Nm, d = 100 * std::fabs(T / solve.at(kFour[k]).at(at) - 1); std::lock_guard<std::mutex> l(m); ds[k] = std::max(ds[k], d); });
-  for (int k = 0; k < 4; k++) jobs.push_back([&, k] { const auto top = *live.at(kFour[k]).rbegin(); Set s; s.rpm = top.first; auto e = make(kFour[k], s); run(*e, 14); dl[k] = 100 * (mean_torque(*e, 2) / top.second - 1); });
+  for (int k = 0; k < 4; k++) for (double at : {3000.0, 6000.0, 7500.0}) jobs.push_back([&, k, at] { static std::mutex m; const double T = solve_speed(engine_then(kFour[k]), tables(), Calibration(), at).torque_Nm, d = 100 * std::fabs(T / solve.at(kFour[k]).at(at) - 1); std::lock_guard<std::mutex> l(m); ds[k] = std::max(ds[k], d); });
+  for (int k = 0; k < 4; k++) jobs.push_back([&, k] { const auto top = *live.at(kFour[k]).rbegin(); Set s; s.then = true; s.rpm = top.first; auto e = make(kFour[k], s); run(*e, 14); dl[k] = 100 * (mean_torque(*e, 2) / top.second - 1); });
   together(jobs);
   double worst = 0; for (double d : dl) worst = std::max(worst, std::fabs(d));
   note("live at redline, 5 minutes of heat: K20A2 %+.2f%%, F20C %+.2f%%, Renesis High Power %+.2f%%, Standard %+.2f%%", dl[0], dl[1], dl[2], dl[3]);
@@ -143,13 +146,13 @@ TEST_LONG(16, "Warm steady results are those from before, every speed") {
   for (const char* id : kFour) {
     std::vector<double> r; for (auto& p : solve.at(id)) r.push_back(p.first);
     double P0 = 0, P1 = 0, T0 = 0, T1 = 0;
-    const auto now = sweep(engine(id), tables(), Calibration(), r, 4);  // in the order asked for; the rpm it reports is off by rounding
+    const auto now = sweep(engine_then(id), tables(), Calibration(), r, 4);  // in the order asked for; the rpm it reports is off by rounding
     for (size_t k = 0; k < r.size(); k++) { const auto& e = now[k]; const double T = solve.at(id).at(r[k]); worst = std::max(worst, 100 * std::fabs(e.torque_Nm / T - 1)); P0 = std::max(P0, T * e.rpm); P1 = std::max(P1, e.torque_Nm * e.rpm); T0 = std::max(T0, T); T1 = std::max(T1, e.torque_Nm); n++; }
     peak = std::max({peak, 100 * std::fabs(P1 / P0 - 1), 100 * std::fabs(T1 / T0 - 1)});
   }
   std::vector<std::pair<std::string, std::pair<double, double>>> at; for (const char* id : kFour) for (auto& p : live.at(id)) at.push_back({id, p});
   std::vector<double> d(at.size()); std::vector<std::function<void()>> jobs;
-  for (size_t i = 0; i < at.size(); i++) jobs.push_back([&, i] { Set s; s.rpm = at[i].second.first; auto e = make(at[i].first, s); run(*e, 14); d[i] = 100 * std::fabs(mean_torque(*e, 2) / at[i].second.second - 1); });
+  for (size_t i = 0; i < at.size(); i++) jobs.push_back([&, i] { Set s; s.then = true; s.rpm = at[i].second.first; auto e = make(at[i].first, s); run(*e, 14); d[i] = 100 * std::fabs(mean_torque(*e, 2) / at[i].second.second - 1); });
   together(jobs); for (double x : d) worst_live = std::max(worst_live, x);
   check_max("Solve, torque at " + std::to_string(n) + " speeds of the four engines", worst, 1, "%");
   check_max("Solve, peaks of power and torque", peak, 1, "%");
