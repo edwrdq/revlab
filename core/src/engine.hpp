@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 #include "cylinder.hpp"
+#include "heat.hpp"
 #include "pipes.hpp"
 #include "spec.hpp"
 #include "turbo.hpp"
@@ -61,14 +62,14 @@ double valve_area(double lift_m, double head_d_m, double discharge);
 
 struct CylinderReport {  // one finished cycle of one cylinder
   double imep_Pa = 0, pmep_Pa = 0, p_max_Pa = 0, air_kg = 0, fuel_kg = 0, heat_J = 0, spark_deg = 0, mbt_deg = 0, knock = -1, residual = 0;
-  double th_pmax_deg = 0, th_50_deg = 0, burn_deg = 0, NO_ppm = 0, u_prime = 0, p_ivc = 0, T_ivc = 0, unburned = 0;
+  double th_pmax_deg = 0, th_50_deg = 0, burn_deg = 0, NO_ppm = 0, u_prime = 0, p_ivc = 0, T_ivc = 0, unburned = 0, knock_integral = 0;
   double K_speed = 0, u_ivc = 0;  // mean flow and turbulence speed at intake closing, in mean piston speeds
   bool knock_limited = false;
 };
 struct EngineReport {  // average over the cylinders, one engine cycle
   double rpm = 0, torque_Nm = 0, power_W = 0, imep_Pa = 0, pmep_Pa = 0, fmep_Pa = 0, bmep_Pa = 0, ve = 0, bte = 0, p_max_Pa = 0;
   double T_exhaust_K = 0, spark_deg = 0, mbt_deg = 0, knock = -1, residual = 0, NO_ppm = 0, th_50_deg = 0, th_pmax_deg = 0, burn_deg = 0, p_collector_Pa = 0, p_plenum_Pa = 0, afr = 0;
-  double u_prime = 0, K_speed = 0, u_ivc = 0, T_ivc = 0, p_ivc = 0;
+  double u_prime = 0, K_speed = 0, u_ivc = 0, T_ivc = 0, p_ivc = 0, knock_integral = 0;
   bool knock_limited = false;
   int cycles = 0;
   // turbo, mean of all; zero without one. z: place on the compressor map, -1 no flow, 0 surge line, 1 choke
@@ -77,6 +78,10 @@ struct EngineReport {  // average over the cylinders, one engine cycle
   std::vector<double> imep_cyl, knock_cyl;
   double heat_W = 0, fuel_W = 0;  // lost to the walls of the cylinders, and the energy of the fuel
 };
+
+// How far the end of the charge is from going off by itself: 1 far away, 0 it would as the last of it burns, below 0 the share
+// that does, which up to 0.05 is trace knock.
+inline double knock_margin(double integral, double knock) { return knock > 0 ? -knock : 1 - std::min(integral, 1.0); }
 
 class Engine {
  public:
@@ -176,6 +181,12 @@ class Engine {
   double header_pressure(int cyl) const { return net_.pressure(header_[size_t(s_.pipe_of(cyl))], 0); }  // Pa, next to the port
   double header_wall_K(int cyl) const { return net_.pipes[size_t(header_[size_t(s_.pipe_of(cyl))])].wall_K; }
   void set_afr(double afr);
+  void set_ambient(double T_K);                                    // of the air outside; the live engine changes it in small steps
+  // Live only: where the wall heat and the friction go, once a cycle. Solve keeps its walls at what a warm, well cooled engine has.
+  HeatModel heat;
+  double thick_oil_torque() const { return live_ ? (oil_drag(heat.T[HeatModel::Oil]) - 1) * (cal_.friction_A_Pa + cal_.friction_C_Pa_s_m * chamber_->rubbing_speed(crank_rpm())) * s_.swept_m3() / chamber_->cycle() : 0; }  // N m more friction than with oil at 100 C
+  double exhaust_K() const { return T_exh_; }                      // where the headers end, mean of the last cycle
+  void walls_from_heat();                                          // after heat has been set from outside, before the first step
   double crank_rpm() const { return omega * 60 / (2 * kPi); }
 
  private:
@@ -184,6 +195,9 @@ class Engine {
   void end_of_cycle(int cyl);
   void warm_pipes();
   void glide_pipe(double dt);
+  void heat_cycle();
+  double heat_sum_[3] = {0, 0, 0}, friction_J_ = 0;                // J since the cycle began
+  std::vector<int> hot_pipes_; std::vector<double> hot_J_;         // exhaust pipes, in the order the heat model has them
   std::vector<double> glide_goal_, glide_rate_;  // K and K/s, for each pipe of the live engine
   size_t glide_at_ = 0;
   EngineSpec s_;

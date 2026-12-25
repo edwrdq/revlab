@@ -88,3 +88,8 @@
 
 - **Breathing: no physics changed.** The study in `docs/CALIBRATION.md` found no shared fault. One change, all evaporation heat from the air, would have passed two failing tests and is contradicted by measurements, so it isn't used. Because nothing changed, the piston reference of R0 and the frozen constants in R3 stay too.
 - **Stages 14 to 17** hold the new tests: breathing, proof of the sound, temperature, driving. `check.sh` runs them like the others.
+- **Live temperature** is described in `docs/TEMPERATURE.md`, with every value and its source or the word estimate. Heat goes in only as the gas solver and the friction law find it.
+- **Solve stays warm and well cooled.** It is a comparison of engines, so it doesn't depend on what the live engine went through, except for damage. It uses the outside air that is set, and says so when that has changed since.
+- **Thin oil saves nothing.** By the viscosity law alone, oil at 138 °C would give the K20A2 4% more torque at redline. Films that thin let the metal touch, so the factor stops at 1.
+- **The fuel cut test of stage 15 waits for the pipes to cool.** Before stage 16 the header went cold within five cycles of the cut. Now it stays at 740 K for a while, and pumped air rings differently in a hot pipe: 3.4 dB quieter than with fire right after the cut, 14.5 dB once cold. The limit is the old one, 6 dB. That nothing burns is checked at once.
+- **Cooling, air and load belong to the test stand,** not to the engine, so they aren't in the share code or the file.

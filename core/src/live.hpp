@@ -24,6 +24,7 @@ struct ZoneCycle {
   std::vector<At> at;                          // kBins per chamber, by its own angle
   std::vector<Walls> wall;
   std::vector<double> ring_mm2, seal_wear;
+  HeatModel heat;
   double rpm = 0;
   bool ready = false;                          // every chamber has been through a cycle
   const At& get(int chamber, double share) const { const int k = int(share * kBins); return at[size_t(chamber * kBins + (k < 0 ? 0 : k >= kBins ? kBins - 1 : k))]; }  // share of the cycle, 0 to 1
@@ -53,7 +54,20 @@ class Live {
   std::atomic<double> pull_rpm_s{0};   // above 0: the dynamometer lets the speed rise at this rate, from hold_rpm
   std::atomic<bool> fuel{true};        // off: the injectors stay shut, whatever the speed
 
+  std::atomic<double> load{0};         // 0 to 1 of a water brake on the shaft, see brake_torque
+  // the cooling system and the air, see CoolingSetup
+  std::atomic<double> ambient_K{298.15}, radiator{1}, thermostat_K{78 + kCelsius}, speedup{1};
+  std::atomic<int> fan{2};
+  // Before the first generate(): cold, warm, or with the temperatures another engine had.
+  void start_heat(bool cold) { take_setup(); e_->set_ambient(ambient_K); e_->heat.start(cold); e_->walls_from_heat(); }
+  void start_heat(const HeatModel& h) { e_->heat.take_state(h); take_setup(); e_->set_ambient(ambient_K); e_->walls_from_heat(); }
+  // N m. A water brake holds back with the square of speed. At full load and redline it takes twice what such an engine can make,
+  // so with the throttle open half load holds it at redline and full load at 0.7 of it.
+  double brake_torque(double rpm) const { const double x = rpm / spec_.redline_rpm; return load.load(std::memory_order_relaxed) * brake_Nm_ * x * x; }
+
   // ---- readouts, any thread ----
+  struct Gauges { std::atomic<double> coolant_K{298}, oil_K{298}, exhaust_K{298}, mover_K{298}, head_K{298}, liner_K{298}, valve_K{0}, header_K{298}, knock_margin{1}, afr{0}, brake_Nm{0}, coolant_level{1}, thermostat_open{0}, fan_air{0};
+    std::atomic<double> friction_Nm{0}, thick_oil_Nm{0}, retard_share{0}, retard_deg{0}, leak_share{0}, headroom_K{100}, seal_wear{1}, ambient_K{298.15}; std::atomic<bool> melted{false}; } gauge;  // what power is lost to, for the window
   std::atomic<double> rpm{0}, torque_Nm{0}, plate{0}, manifold_Pa{0}, spark_deg{0}, seconds{0}, peak_out{0};
   std::atomic<bool> limiting{false};
   std::atomic<double> spark_busy_s{0};  // CPU time of the spark thread
@@ -78,6 +92,9 @@ class Live {
   void build(int level);
   std::unique_ptr<Engine> make_engine(int level) const;
   double time_grid();  // share of real time needed at the speed limit
+  void take_setup();
+  void read_gauges();                            // once a cycle
+  double brake_Nm_ = 0, leak_kg_ = 0, margin_ = 1;
   int due_ = 0;  // samples until control() runs again
   void step_sample(double flow_out[2], double& flow_in);
   void control(double dt);

@@ -106,6 +106,17 @@ Engine::Engine(EngineSpec spec, std::shared_ptr<const Tables> tables, const Cali
     cyl_[i].begin_cycle();
   }
   set_ports();
+  if (live_) {
+    std::vector<double> area; std::vector<char> is_header;
+    auto add = [&](const std::vector<int>& v, bool header) { for (int k : v) { const PipeSpec& q = net_.pipes[size_t(k)].spec; hot_pipes_.push_back(k); area.push_back(kPi * 0.5 * (q.d0_m + q.d1_m) * q.length_m); is_header.push_back(header); } };
+    add(header_, true); add(secondary_, false); add(down_, false); add(mid_, false); add(tail_, false);
+    hot_J_.assign(hot_pipes_.size(), 0);
+    double m2[3], R[3];
+    for (int k = 0; k < 3; k++) { const auto q = chamber_->cooling(k); m2[k] = q.m2; R[k] = q.m2K_W; }
+    heat.set.ambient_K = amb_.T_K;
+    heat.size(s_, m2, R, std::move(area), is_header);
+    heat.start(false); walls_from_heat();
+  }
 }
 
 void Engine::build(const Grid& g) {
@@ -172,7 +183,7 @@ void Engine::build(const Grid& g) {
     if (k) { cuts.push_back(net_.pipes.size()); net_.part(); }
     for (int i = p0 * ports; i < p1 * ports; i++) {
       const double d0 = s_.runner_d0_mm * s_.runner_share(i % ports), d1 = s_.runner_d1_mm * s_.runner_share(i % ports);
-      const int r = runner_[size_t(i)] = pipe(s_.runner_mm + mouth * d0, d0, d1, g.intake_m, 310, 0, 330, 1.3, 0.1, 1.3);
+      const int r = runner_[size_t(i)] = pipe(s_.runner_mm + mouth * d0, d0, d1, g.intake_m, 310, 0, 330 + (1 - (330 - 298.15) / (365 - 298.15)) * (amb_.T_K - 298.15), 1.3, 0.1, 1.3);
       join(r, 0, &vol_[size_t(plenum_)].res, rounded);
       net_.pipes[size_t(r)].end[1] = {s_.rotary() ? &pin_[size_t(i)].gas : &cres_[size_t(i)], 0, 0, 0, 1};
       net_.pipes[size_t(r)].end[1].own = true;
@@ -278,7 +289,7 @@ void Engine::take_state(const Engine& o) {
   net_.take_state(o.net_); mouth_ = o.mouth_; glide_goal_ = o.glide_goal_; glide_rate_ = o.glide_rate_;
   for (size_t i = 0; i < vol_.size(); i++) vol_[i] = o.vol_[i];
   for (size_t i = 0; i < cyl_.size(); i++) { cyl_[i] = o.cyl_[i]; own_[i] = o.own_[i]; seal_wear[i] = o.seal_wear[i]; cres_[i] = o.cres_[i]; walls_[i] = o.walls_[i]; now_[i] = o.now_[i]; last_[i] = o.last_[i]; ivc_[i] = o.ivc_[i]; spark_[i] = o.spark_[i]; spark_follow_[i] = o.spark_follow_[i]; open_in_[i] = o.open_in_[i]; open_ex_[i] = o.open_ex_[i]; p_exh_work_[i] = o.p_exh_work_[i]; }
-  turbo_ = o.turbo_; boost_err_ = o.boost_err_; wears = o.wears; ring_mm2 = o.ring_mm2; afr_ = o.afr_; gas_ = o.gas_;
+  turbo_ = o.turbo_; boost_err_ = o.boost_err_; wears = o.wears; ring_mm2 = o.ring_mm2; amb_ = o.amb_; air_in_ = o.air_in_; air_out_ = o.air_out_; heat = o.heat; friction_J_ = o.friction_J_; for (int k = 0; k < 3; k++) heat_sum_[k] = o.heat_sum_[k]; afr_ = o.afr_; gas_ = o.gas_;
   ports_->take_state(*o.ports_); evo_ = o.evo_; cam_rpm_ = o.cam_rpm_; theta_ = o.theta_; torque_ = o.torque_; T_exh_ = o.T_exh_; p_plen_ = o.p_plen_; p_col_ = o.p_col_; knock_level_ = o.knock_level_; fmep_ = o.fmep_;
 }
 double Engine::total_mass() const {
@@ -572,12 +583,12 @@ void Engine::step(double dt) {
     if (c.two_zone && c.T_b > 1500) now_[i].NO_ppm = 1e6 * c.nNO / (c.p * c.V / (kR * c.T));
     if (a1 >= cycle) end_of_cycle(int(i));
   }
-  if (live_) glide_pipe(dt);
+  if (live_) { glide_pipe(dt); friction_J_ += friction_torque() * dth; }
   theta_ += dth;
   if (theta_ >= cycle) {
     theta_ -= cycle;
     if (exh_m_ > 0) T_exh_ = exh_H_ / exh_m_;
-    if (t_cycle_ > 0) { p_plen_ = plen_sum_ / t_cycle_; p_col_ = col_sum_ / t_cycle_; warm_pipes(); }
+    if (t_cycle_ > 0) { p_plen_ = plen_sum_ / t_cycle_; p_col_ = col_sum_ / t_cycle_; if (live_) heat_cycle(); else warm_pipes(); }
     if (!turbo_.empty()) end_turbo_cycle();
     if (!s_.fuel_map.empty()) set_afr(s_.fuel_map.at(crank_rpm(), p_plen_ * 1e-5, afr_));
     exh_H_ = exh_m_ = plen_sum_ = col_sum_ = t_cycle_ = 0;
@@ -656,8 +667,13 @@ void Engine::end_of_cycle(int i) {
   // Metal temperatures follow the heat of the last cycle through the resistance of the metal and its cooling side.
   Walls& w = walls_[size_t(i)];
   auto relax = [&](double& T, double cool, double Q, double A, double Rth) { T += 0.3 * (std::clamp(cool + Q / tc / A * Rth, 300.0, 700.0) - T); };
-  for (int k = 0; k < 3; k++) { const auto m = chamber_->cooling(k); relax(w.K[k], m.K, c.cyc.heat[k], m.m2, m.m2K_W); }
-  fmep_ += 0.5 * (cal_.fmep_Pa(c.cyc.p_max, chamber_->rubbing_speed(rpm)) - fmep_);
+  if (live_) for (int k = 0; k < 3; k++) heat_sum_[k] += c.cyc.heat[k];  // to the heat masses, see heat_cycle
+  else for (int k = 0; k < 3; k++) { const auto m = chamber_->cooling(k); relax(w.K[k], m.K, c.cyc.heat[k], m.m2, m.m2K_W); }
+  const double Sp = chamber_->rubbing_speed(rpm);
+  double fmep = cal_.fmep_Pa(c.cyc.p_max, Sp);
+  if (live_) fmep += (oil_drag(heat.T[HeatModel::Oil]) - 1) * (cal_.friction_A_Pa + cal_.friction_C_Pa_s_m * Sp);  // what the oil resists grows as it gets thick
+  fmep_ += 0.5 * (fmep - fmep_);
+  q.knock_integral = c.knock_integral;
   if (wears) { const double mm2 = knock_wear_mm2(q.knock); if (s_.rotary()) seal_wear[size_t(i)] = std::min(seal_wear[size_t(i)] + mm2 / cal_.rotary.leak_mm2, 13.0); else ring_mm2[size_t(i)] = std::min(ring_mm2[size_t(i)] + mm2, 6.0); }
   last_[size_t(i)] = q;
   q = CylinderReport();
@@ -674,6 +690,34 @@ void Engine::glide_pipe(double dt) {
   const size_t n = net_.pipes.size(), k = glide_at_ = (glide_at_ + 1) % n;
   const double r = glide_rate_[k], T = net_.pipes[k].wall_K, go = glide_goal_[k];
   if (r != 0) { const double to = T + r * dt * double(n); const bool there = r > 0 ? to >= go : to <= go; net_.set_wall(int(k), there ? go : to); if (there) glide_rate_[k] = 0; }
+}
+// One cycle's heat to the heat masses, and their temperatures back to the walls the gas sees.
+void Engine::heat_cycle() {
+  HeatFlows f;
+  f.seconds = t_cycle_; f.friction = friction_J_; f.rpm = crank_rpm(); f.pipe = &hot_J_;
+  for (int k = 0; k < 3; k++) { f.wall[k] = heat_sum_[k]; heat_sum_[k] = 0; }
+  friction_J_ = 0;
+  for (int r : runner_) f.intake += pipe_heat_[size_t(r)];  // a pipe counts heat into the gas
+  for (size_t k = 0; k < hot_pipes_.size(); k++) hot_J_[k] = -pipe_heat_[size_t(hot_pipes_[k])];
+  std::fill(pipe_heat_.begin(), pipe_heat_.end(), 0.0); std::fill(pipe_Tg_.begin(), pipe_Tg_.end(), 0.0);
+  heat.advance(f);
+  for (Walls& w : walls_) for (int k = 0; k < 3; k++) w.K[k] = heat.T[k];
+  auto glide = [&](int p, double K) { glide_goal_[size_t(p)] = K; glide_rate_[size_t(p)] = (K - net_.pipes[size_t(p)].wall_K) / t_cycle_; };
+  for (size_t k = 0; k < hot_pipes_.size(); k++) glide(hot_pipes_[k], heat.pipe_K[k]);
+  for (int r : runner_) glide(r, heat.runner_K());
+  if (wears && heat.scuff_mm2 > 0) for (size_t i = 0; i < walls_.size(); i++) { if (s_.rotary()) seal_wear[i] = std::min(seal_wear[i] + heat.scuff_mm2, 13.0); else ring_mm2[i] = std::min(ring_mm2[i] + heat.scuff_mm2, 6.0); }
+  heat.scuff_mm2 = 0;
+}
+void Engine::walls_from_heat() {
+  for (Walls& w : walls_) for (int k = 0; k < 3; k++) w.K[k] = heat.T[k];
+  for (size_t k = 0; k < hot_pipes_.size(); k++) net_.set_wall(hot_pipes_[k], heat.pipe_K[k]);
+  for (int r : runner_) net_.set_wall(r, heat.runner_K());
+  std::fill(glide_rate_.begin(), glide_rate_.end(), 0.0);
+}
+void Engine::set_ambient(double T_K) {
+  amb_.T_K = heat.set.ambient_K = T_K;
+  const auto air = gas_->mix(0, 0);
+  air_in_.set(amb_.p_Pa, T_K, air, 0, 0); air_out_.set(amb_.p_Pa, T_K, air, 0, 0);
 }
 void Engine::warm_pipes() {
   for (size_t k = 0; k < net_.pipes.size(); k++) {
@@ -715,7 +759,7 @@ EngineReport Engine::report() const {
     r.imep_Pa += c.imep_Pa / n; r.pmep_Pa += c.pmep_Pa / n; r.p_max_Pa += c.p_max_Pa / n; r.spark_deg += c.spark_deg / n; r.mbt_deg += c.mbt_deg / n;
     r.residual += c.residual / n; r.NO_ppm += c.NO_ppm / n; r.th_50_deg += c.th_50_deg / n; r.th_pmax_deg += c.th_pmax_deg / n; r.burn_deg += c.burn_deg / n;
     r.u_prime += c.u_prime / n; r.K_speed += c.K_speed / n; r.u_ivc += c.u_ivc / n; r.T_ivc += c.T_ivc / n; r.p_ivc += c.p_ivc / n;
-    r.knock = std::max(r.knock, c.knock); r.knock_limited |= c.knock_limited;
+    r.knock = std::max(r.knock, c.knock); r.knock_integral = std::max(r.knock_integral, c.knock_integral); r.knock_limited |= c.knock_limited;
     fuel += c.fuel_kg / n; air += c.air_kg / n;
     r.imep_cyl.push_back(c.imep_Pa);
   }

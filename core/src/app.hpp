@@ -38,6 +38,8 @@ class App {
   std::shared_ptr<const Tables> tables();
   Model::Loader loader() const;
   void fresh_parts();
+  void set_up(Live& e) const;                    // its cooling and load
+  Json gauges() const;
 
   // ---- live engine. Hold mutex_ ----
   bool start_sound(bool null_device);            // the device and its threads, with whatever live_ is
@@ -62,7 +64,11 @@ class App {
   std::string code_;                             // of the model as it is
   std::shared_ptr<const Solution> before_;       // the complete solution before the one Solve holds
   std::vector<double> ring_, seal_, solved_ring_, solved_seal_;  // what knock has done; and had when Solve last ran
-  bool wear_said_ = false;
+  bool wear_said_ = false, cooked_ = false;      // cooked: heat did it, not knock
+  // the cooling and the load on the shaft: of the test stand, not of the engine, so not in the share code
+  CoolingSetup cooling_; double brake_ = 0;
+  int start_ = 1;                                // how the next live engine begins: 0 cold, 1 warm, 2 with the temperatures of the last
+  HeatModel heat_;                               // of the live engine, as last seen
   // picture
   Frame frame_;
   bool test_view_ = false;

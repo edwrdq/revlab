@@ -30,6 +30,8 @@ Grid Live::grid_for(int c) {
 static constexpr double kOneThread = 0.42, kTwoThreads = 0.60;
 
 Live::Live(EngineSpec s, std::shared_ptr<const Tables> t, Spark mode, int level, int gas_threads, uint32_t seed) : spec_(std::move(s)), tab_(std::move(t)), spark_mode_(mode), seed_(seed) {
+  // what such an engine makes at best: 95 N m a litre, a rotary 160 for the litres it is sold with, more with boost. Estimate
+  brake_Nm_ = 2 * (spec_.rotary() ? 160 : 95) * spec_.displacement_m3() * 1e3 * (1 + spec_.boost_bar);
   if (gas_threads > 1) team_ = std::make_unique<Team>();
   if (level >= 0) build(std::min(level, 2));
   else {
@@ -86,7 +88,7 @@ void Live::build(int level) {
   ahead_.assign(kAhead, 0.f); ahead_i_ = 0; limit_gain_ = 1;
   p_map_ = 0; hold_ = 0; rate_ = 0; last_rpm_ = 1.3 * spec_.idle_rpm;
   for (auto& v : shot_) v.assign(size_t(spec_.cylinders), {});
-  for (auto& z : zone_) { z.at.assign(size_t(spec_.cylinders * ZoneCycle::kBins), {}); z.wall.assign(size_t(spec_.cylinders), {}); z.ring_mm2 = e_->ring_mm2; z.seal_wear = e_->seal_wear; z.ready = false; }
+  for (auto& z : zone_) { z.at.assign(size_t(spec_.cylinders * ZoneCycle::kBins), {}); z.wall.assign(size_t(spec_.cylinders), {}); z.ring_mm2 = e_->ring_mm2; z.seal_wear = e_->seal_wear; z.heat = e_->heat; z.ready = false; }
   rec_cyl_ = 0; rec_bin_ = -1;
 }
 // One chamber at a time and once a sample, so it costs next to nothing.
@@ -97,7 +99,7 @@ void Live::write_down() {
   if (bin < rec_bin_) {  // past the end of its cycle: the next chamber, and after the last one hand over
     z.wall[size_t(rec_cyl_)] = e.walls(rec_cyl_); z.ring_mm2[size_t(rec_cyl_)] = e.ring_mm2[size_t(rec_cyl_)]; z.seal_wear[size_t(rec_cyl_)] = e.seal_wear[size_t(rec_cyl_)];
     rec_bin_ = -1;
-    if (++rec_cyl_ == spec_.cylinders) { rec_cyl_ = 0; z.rpm = e.crank_rpm(); z.ready = true; zone_w_ = zone_ready_.exchange(zone_w_ | kFresh) & 3; }
+    if (++rec_cyl_ == spec_.cylinders) { rec_cyl_ = 0; z.rpm = e.crank_rpm(); z.heat = e.heat; z.ready = true; zone_w_ = zone_ready_.exchange(zone_w_ | kFresh) & 3; }
     return;
   }
   if (rec_bin_ < 0 && bin > 2) return;           // wait for its cycle to begin
@@ -133,6 +135,8 @@ void Live::solve_spark(const Job& j) {
   const SparkResult r = best_spark(j.c, j.th0, j.evo, j.rpm, Calibration(), j.w, 1.5 * kDeg);
   const double best = (j.c.chamber().fire() - r.best) / kDeg, off = std::clamp(best - spark_guess(j.rpm, j.p), -25.0, 25.0), was = spark_offset_.load();
   spark_offset_.store(was + 0.5 * (off - was));
+  const double lost = r.knock_limited && r.mbt_work_J > 0 ? std::clamp(1 - r.work_J / r.mbt_work_J, 0.0, 1.0) : 0, late = r.knock_limited ? (r.best - r.mbt) / kDeg : 0;
+  gauge.retard_share.store(gauge.retard_share.load() + 0.3 * (lost - gauge.retard_share.load())); gauge.retard_deg.store(gauge.retard_deg.load() + 0.3 * (late - gauge.retard_deg.load()));
   spark_busy_s.store(spark_busy_s.load() + std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
 }
 void Live::spark_loop() {
@@ -172,6 +176,10 @@ double Live::jet_noise(int k, double Q) {
   return (hiss_lp_[k] - hiss_hp_[k]) * rms_Pa / std::sqrt(w / (4 * kRate));
 }
 
+void Live::take_setup() {
+  CoolingSetup& c = e_->heat.set;
+  c.radiator = radiator.load(std::memory_order_relaxed); c.thermostat_K = thermostat_K.load(std::memory_order_relaxed); c.speedup = speedup.load(std::memory_order_relaxed); c.fan = fan.load(std::memory_order_relaxed);
+}
 // ---- driver, idle and limiter ----
 void Live::control(double dt) {
   Engine& e = *e_;
@@ -191,8 +199,12 @@ void Live::control(double dt) {
   } else e.idle_air = idle_i_;
   // limiter: fuel off above the limit, back on 2% below
   if (hold <= 0) { if (r > spec_.limit_rpm) cut_ = 1; else if (r < 0.98 * spec_.limit_rpm) cut_ = 0; } else cut_ = 0;
-  e.fuel_on = cut_ == 0 && fuel.load(std::memory_order_relaxed);
+  e.fuel_on = cut_ == 0 && !e.heat.melted && fuel.load(std::memory_order_relaxed);
   limiting.store(cut_ != 0, std::memory_order_relaxed);
+  // The air outside changes by 20 K a second: a step would be a kink in the sound.
+  take_setup();
+  const double to = ambient_K.load(std::memory_order_relaxed), is = e.heat.set.ambient_K;
+  if (to != is) e.set_ambient(is + std::clamp(to - is, -20 * dt, 20 * dt));
   // the map reads the manifold pressure as an engine computer does, averaged over 50 ms. Its ripple, read at whatever
   // moment this runs, would shake the spark at frequencies that have nothing to do with the engine.
   p_map_ += (p_map_ <= 0 ? 1.0 : dt / 0.05) * (e.manifold_pressure() - p_map_);
@@ -210,7 +222,7 @@ void Live::step_sample(double flow_out[2], double& flow_in) {
   const double hold = hold_rpm.load(std::memory_order_relaxed);
   for (int k = 0; k < sub; k++) {
     e.step(h);
-    const double net = e.gas_torque() - e.friction_torque();
+    const double net = e.gas_torque() - e.friction_torque();  // what the shaft gives
     work_ += net * e.omega * h; turned_ += e.omega * h;
     // each reading belongs to the middle of its step, so their mean belongs to the middle of the sample for any number of steps
     for (int j = 0; j < std::min(e.outlets(), 2); j++) flow_out[j] += e.outlet_volume_flow(j) / sub;
@@ -223,10 +235,26 @@ void Live::step_sample(double flow_out[2], double& flow_in) {
     } else {
       hold_ = 0;
       // the starter turns a stalled engine at 250 rpm
-      e.omega = std::max(e.omega + net / spec_.inertia_kg_m2 * h, 250 * 2 * kPi / 60);
+      e.omega = std::max(e.omega + (net - brake_torque(e.crank_rpm())) / spec_.inertia_kg_m2 * h, 250 * 2 * kPi / 60);
     }
   }
-  if (turned_ >= e_->chamber().cycle()) { torque_mean_ = work_ / turned_; torque_Nm.store(torque_mean_, std::memory_order_relaxed); turned_ = work_ = 0; }
+  if (turned_ >= e_->chamber().cycle()) { torque_mean_ = work_ / turned_; torque_Nm.store(torque_mean_, std::memory_order_relaxed); turned_ = work_ = 0; read_gauges(); }
+}
+
+void Live::read_gauges() {
+  const Engine& e = *e_; const HeatModel& h = e.heat;
+  auto put = [](std::atomic<double>& a, double v) { a.store(v, std::memory_order_relaxed); };
+  put(gauge.coolant_K, h.T[HeatModel::Coolant]); put(gauge.oil_K, h.T[HeatModel::Oil]); put(gauge.mover_K, h.T[HeatModel::Mover]); put(gauge.head_K, h.T[HeatModel::Hot]); put(gauge.liner_K, h.T[HeatModel::Cool]);
+  put(gauge.valve_K, h.rotary() ? 0 : h.T[HeatModel::Valve]); put(gauge.header_K, h.header_K()); put(gauge.exhaust_K, e.exhaust_K());
+  put(gauge.coolant_level, h.level); put(gauge.thermostat_open, h.open); put(gauge.fan_air, h.air_m_s); put(gauge.afr, e.afr());
+  put(gauge.brake_Nm, hold_ > 0 ? torque_mean_ : brake_torque(e.crank_rpm()));
+  put(gauge.headroom_K, h.headroom_K()); put(gauge.ambient_K, h.set.ambient_K); gauge.melted.store(h.melted, std::memory_order_relaxed);
+  double sealed = 1; for (double w : e.seal_wear) sealed = std::max(sealed, w); put(gauge.seal_wear, sealed);
+  double near = 1, air = 0;
+  for (int i = 0; i < e.cylinders(); i++) { near = std::min(near, knock_margin(e.last(i).knock_integral, e.last(i).knock)); air += e.last(i).air_kg; }
+  margin_ += 0.2 * (near - margin_); put(gauge.knock_margin, margin_);
+  put(gauge.friction_Nm, e.friction_torque()); put(gauge.thick_oil_Nm, e.thick_oil_torque());
+  const double leaked = e.leaked_kg(); if (air > 0) put(gauge.leak_share, std::clamp((leaked - leak_kg_) / air, 0.0, 1.0)); leak_kg_ = leaked;
 }
 
 void Live::generate(float* out, int n) {

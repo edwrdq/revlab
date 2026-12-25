@@ -50,9 +50,9 @@ void SolveJob::run(Order o) {
   try {
     run_in_background();
     auto sol = o.known ? std::make_shared<Solution>(*o.known) : std::make_shared<Solution>();
-    SteadyOptions opt; opt.stop = &stop_; opt.ring_mm2 = o.ring_mm2; opt.seal_wear = o.seal_wear;
+    SteadyOptions opt; opt.stop = &stop_; opt.ring_mm2 = o.ring_mm2; opt.seal_wear = o.seal_wear; opt.ambient.T_K = o.ambient_K;
     if (!o.known) {
-      sol->code = o.code; sol->spec = o.spec;
+      sol->code = o.code; sol->spec = o.spec; sol->ambient_K = o.ambient_K;
       const std::vector<double> r = speeds(o.spec);
       std::vector<EngineReport> got(r.size()); std::vector<char> have(r.size(), 0);
       std::atomic<size_t> next{0}; std::string error; std::mutex m; size_t said = 0;
@@ -84,7 +84,7 @@ void SolveJob::run(Order o) {
       char b[96]; const auto &hp = s->best_power(), &tq = s->best_torque();
       snprintf(b, sizeof b, "  Done. %.0f hp at %.0f, %.0f lb-ft at %.0f.", hp.power_W / kHp, hp.rpm, tq.torque_Nm / kLbFt, tq.rpm); say_(b, false);
       for (auto& w : warnings(o.spec, s->curve)) say_("  " + w, true);
-      const std::string w = wear_note(o.spec, o.ring_mm2, o.seal_wear); if (!w.empty()) say_("  " + w + " REPAIR mends it.", true);
+      const std::string w = wear_note(o.spec, o.ring_mm2, o.seal_wear, o.cooked); if (!w.empty()) say_("  " + w + " REPAIR mends it.", true);
     }
     // ---- one speed again, to look inside ----
     if (only_curve_) return;

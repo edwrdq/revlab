@@ -384,7 +384,7 @@ std::string Model::help() {
   std::string a = "  ", b = "  ";
   for (auto& p : params()) { std::string& s = p.more ? b : a; s += std::string(p.cmd) + " "; }
   return a + " each take a value, like BORE,90\n  LAYOUT,INLINE V FLAT or ROTARY   PORT,SIDE BRIDGE or PERIPHERAL   CRANK,FLAT or CROSS\n"
-    "  PLOT,TEMP PRES VEL STRESS or SOLID   SHOW,ALL or a number   MESH,ON or OFF\n  INSIDE,ON or OFF   EXPLODE,50   EDGES,ON or OFF   FINISH,CAST POLISHED or PAINTED   PAINT,#A01818   ZOOM,150   SHADED   RESETVIEW   RENDER\n  SOLVE   STOP   SHARE   LOAD,<code>   EXAMPLE,<name>   SOUND,ON or OFF   VOLUME,40   REPAIR   CLEAR\n  Under More:" + b.substr(1) +
+    "  PLOT,TEMP PRES VEL STRESS or SOLID   SHOW,ALL or a number   MESH,ON or OFF\n  INSIDE,ON or OFF   EXPLODE,50   EDGES,ON or OFF   FINISH,CAST POLISHED or PAINTED   PAINT,#A01818   ZOOM,150   SHADED   RESETVIEW   RENDER\n  SOLVE   STOP   SHARE   LOAD,<code>   EXAMPLE,<name>   SOUND,ON or OFF   VOLUME,40   REPAIR   CLEAR\n  THROTTLE,30   HOLD,4000   PULL   BRAKE,50   START,COLD or WARM   AIR,35   RADIATOR,60   FAN,ON OFF or AUTO   THERMOSTAT,78   WARMUP,10\n  Under More:" + b.substr(1) +
     "\n  PHASE,rpm,deg   IGNMAP,rpm,bar,deg   FUELMAP,rpm,bar,ratio   IGNMAP,OFF   FUELMAP,OFF";
 }
 }  // namespace rl

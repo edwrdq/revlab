@@ -476,7 +476,7 @@ SparkResult best_spark(const Cylinder& at_ivc, double th0, double th_evo, double
   }
   SparkResult s;
   s.mbt = s.best = r1.work > r2.work ? x1 : x2;
-  s.work_J = r1.work > r2.work ? r1.work : r2.work;
+  s.work_J = s.mbt_work_J = r1.work > r2.work ? r1.work : r2.work;
   if (fine(s.mbt).knock > kTraceKnock) {  // retard until the last of the charge burns before it can go off
     s.knock_limited = true;
     double lo = s.mbt, hi = tdc + 25 * kDeg;  // knocks at lo

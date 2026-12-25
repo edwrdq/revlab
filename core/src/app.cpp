@@ -52,7 +52,8 @@ void App::say(const std::string& text, bool bad, const std::string& key) {
 }
 
 // ---- model ----
-void App::fresh_parts() { const auto& s = model_.spec(); ring_.assign(size_t(s.cylinders), 0.0); seal_.assign(size_t(s.cylinders), 1.0); wear_said_ = false; }
+void App::fresh_parts() { const auto& s = model_.spec(); ring_.assign(size_t(s.cylinders), 0.0); seal_.assign(size_t(s.cylinders), 1.0); wear_said_ = cooked_ = false; }
+void App::set_up(Live& e) const { e.ambient_K = cooling_.ambient_K; e.radiator = cooling_.radiator; e.fan = cooling_.fan; e.thermostat_K = cooling_.thermostat_K; e.speedup = cooling_.speedup; e.load = brake_; }
 void App::changed() {
   const std::string c = model_.code();
   if (c == code_) return;
@@ -64,16 +65,16 @@ void App::changed() {
 }
 void App::load(Model m) {
   if (dirty_ && model_.code() != m.code()) say("  The engine before, not saved: LOAD," + model_.code());
-  model_ = std::move(m); code_.clear(); show_ = 0; solid_.select = -1; reset_view(); fresh_parts(); changed();
+  model_ = std::move(m); code_.clear(); show_ = 0; solid_.select = -1; reset_view(); fresh_parts(); start_ = 1; changed();
   say("  Loaded " + (model_.base_id().empty() ? "" : model_.spec().name + ": ") + model_.spec().title() + ".");
 }
-bool App::current() const { const auto s = job_.now(); return s && s->code == code_; }
+bool App::current() const { const auto s = job_.now(); return s && s->code == code_ && s->ambient_K == cooling_.ambient_K; }
 std::string App::status() const {
   std::string t;
   const auto s = job_.now();
   if (job_.busy()) t = job_.status();
   else if (!s) t = "Press Solve";
-  else if (!current()) t = "Model changed. Press Solve.";
+  else if (!current()) t = s->code == code_ ? "Air temperature changed. Press Solve." : "Model changed. Press Solve.";
   else if (job_.failed()) t = job_.status();
   else t = s->complete ? "Solved" : "Stopped. Press Solve.";
   if (!note_.empty()) t += (t.back() == '.' ? " " : ". ") + note_;
@@ -82,7 +83,7 @@ std::string App::status() const {
 void App::solve() {
   const auto s = job_.now(); const EngineSpec& e = model_.spec();
   const int unit = show_ > 0 ? show_ - 1 : 0, chamber = e.rotary() ? 3 * unit : unit;
-  SolveJob::Order o; o.spec = e; o.code = code_; o.ring_mm2 = ring_; o.seal_wear = seal_; o.chamber = chamber;
+  SolveJob::Order o; o.spec = e; o.code = code_; o.ring_mm2 = ring_; o.seal_wear = seal_; o.ambient_K = cooling_.ambient_K; o.cooked = cooked_; o.chamber = chamber;
   if (current() && s->complete && solved_ring_ == ring_ && solved_seal_ == seal_) {
     const bool have = s->field.count(chamber) > 0;
     if (job_.busy()) { say("  Already at it."); return; }
@@ -179,7 +180,28 @@ void App::run(const std::string& text, bool typed) {
     else { live_->throttle = throttle_ = 1; live_->pull_rpm_s = (limit_rpm_ - 1500) / 10; live_->hold_rpm = 1500; }
     return;
   }
-  if (c == "REPAIR") { say("> REPAIR"); const std::string n = wear_note(model_.spec(), ring_, seal_); fresh_parts(); live_code_.clear(); want_build(0); say(n.empty() ? "  Nothing was broken." : "  Rings, seals and pistons are new."); return; }
+  // ---- the test stand: air, cooling, load ----
+  if (c == "AIR" || c == "RADIATOR" || c == "THERMOSTAT" || c == "WARMUP" || c == "BRAKE") {
+    struct { const char* c; double lo, hi; const char* need; } const q[] = {{"AIR", -20, 50, "a temperature of the air in \u00b0C, -20 to 50"}, {"RADIATOR", 20, 200, "a size in % of the one that fits, 20 to 200"}, {"THERMOSTAT", 60, 105, "the temperature in \u00b0C where it opens, 60 to 105"},
+      {"WARMUP", 1, 50, "how many times faster heat runs than the engine, 1 to 50"}, {"BRAKE", 0, 100, "a load in %, 0 to 100"}};
+    const auto& r = *std::find_if(std::begin(q), std::end(q), [&](auto& x) { return c == x.c; });
+    char* e = nullptr; double v = strtod(a.c_str(), &e); if (a.empty() || *e || !std::isfinite(v)) { need_one(r.need); return; }
+    const double u = std::clamp(v, r.lo, r.hi);
+    if (c == "AIR") cooling_.ambient_K = u + kCelsius; else if (c == "RADIATOR") cooling_.radiator = u / 100; else if (c == "THERMOSTAT") cooling_.thermostat_K = u + kCelsius; else if (c == "WARMUP") cooling_.speedup = u; else brake_ = u / 100;
+    if (live_) set_up(*live_);
+    say("> " + c + "," + Model::short_number(v), false, key);
+    if (u != v) say("  " + c + " goes from " + Model::short_number(r.lo) + " to " + Model::short_number(r.hi) + ". Used " + Model::short_number(u) + ".", true);
+    return;
+  }
+  if (c == "FAN") {
+    if (a != "ON" && a != "OFF" && a != "AUTO") { need_one("ON, OFF or AUTO"); return; }
+    cooling_.fan = a == "ON" ? 1 : a == "OFF" ? 0 : 2; if (live_) set_up(*live_); say("> FAN," + a, false, key); return;
+  }
+  if (c == "START") {
+    if (a != "COLD" && a != "WARM") { need_one("COLD or WARM"); return; }
+    say("> START," + a, false, key); start_ = a == "WARM"; live_code_.clear(); build_no_++; want_build(0); need(); return;
+  }
+  if (c == "REPAIR") { say("> REPAIR"); const std::string n = wear_note(model_.spec(), ring_, seal_, cooked_); fresh_parts(); start_ = 1; live_code_.clear(); want_build(0); say(n.empty() ? "  Nothing was broken." : "  Rings, seals and pistons are new."); return; }
   if (c == "CLEAR") { std::lock_guard<std::mutex> l(log_mutex_); log_.clear(); log_rev_++; return; }
   if (c == "HELP") { say("> HELP"); say(Model::help()); return; }
   say("> " + text); say("  Not a command. HELP lists them.", true);
@@ -226,7 +248,7 @@ void App::builder() {
     if (quit_) return;
     want_build_ = false;
     const EngineSpec s = model_.spec(); const std::string code = code_; const int no = build_no_;
-    const std::vector<double> ring = ring_, seal = seal_;
+    const std::vector<double> ring = ring_, seal = seal_; const int start = start_; const HeatModel heat = heat_;
     std::shared_ptr<const Tables> tab;
     try { tab = tables(); } catch (const std::exception& e) { note_ = e.what(); continue; }
     building_ = true;
@@ -241,11 +263,12 @@ void App::builder() {
         const double rpm = live_ && audio_.running() ? live_->rpm.load() : 0, thr = throttle_;
         l.unlock();
         auto next = std::make_shared<Live>(s, tab, Live::Spark::Thread, -1, 1, 1);
-        next->set_wear(ring, seal);
+        next->set_wear(ring, seal); set_up(*next);
+        if (start == 2 && heat.T[0] > 0 && heat.rotary() == s.rotary()) next->start_heat(heat); else next->start_heat(start == 0);
         next->start_at(rpm > 0 ? std::min(rpm, s.limit_rpm) : 1.3 * s.idle_rpm, thr);
         float b[AudioOut::kBlock]; for (int i = 0; i < 125; i++) next->generate(b, AudioOut::kBlock);  // a quarter of a second, so its pipes are already moving
         l.lock();
-        if (!want_build_ && !quit_ && !sine_ && no == build_no_ && code == code_) { next->throttle = throttle_; live_code_ = code; adopt(next); }
+        if (!want_build_ && !quit_ && !sine_ && no == build_no_ && code == code_) { next->throttle = throttle_; live_code_ = code; start_ = 2; heat_ = next->engine().heat; set_up(*next); adopt(next); }
       }
       blocks();
     } catch (const std::exception& e) { if (!l.owns_lock()) l.lock(); say(std::string("  This engine doesn't run: ") + e.what() + ".", true); }
@@ -267,7 +290,8 @@ void App::watch() {
   if (live_->cycle(z)) {
     if (live_code_ == code_ && z.ring_mm2.size() == ring_.size()) {
       ring_ = z.ring_mm2; seal_ = z.seal_wear;
-      const std::string n = wear_note(model_.spec(), ring_, seal_);
+      heat_ = z.heat; cooked_ = z.heat.worn_mm2 > 0;
+      const std::string n = wear_note(model_.spec(), ring_, seal_, cooked_);
       if (!n.empty() && !wear_said_) { say("  " + n + " REPAIR mends it.", true); wear_said_ = true; }
     }
     zones_ = std::make_shared<const ZoneCycle>(std::move(z)); zones_code_ = live_code_;
@@ -352,7 +376,8 @@ Json App::command(const std::string& line) {
       Model m = Model::example(id, loader());
       audio_.stop(); sine_ = false; throttle_ = 0; build_no_++;
       auto next = std::make_shared<Live>(m.spec(), tables(), Live::Spark::Thread, level, 1, 1);
-      load(std::move(m)); saved_ = model_.to_file(); dirty_ = false; path_.clear();
+      set_up(*next); next->start_heat(false);
+      load(std::move(m)); saved_ = model_.to_file(); dirty_ = false; path_.clear(); start_ = 2; heat_ = next->engine().heat;
       live_ = next; live_code_ = code_; limit_rpm_ = model_.spec().limit_rpm; live_name_ = model_.spec().name; sound_on_ = true; test_view_ = false;
       note_ = next->coarseness() ? "Live model coarsened to keep up" : "";
       if (!start_sound(null)) return r.set("error", "no sound device could be opened");
@@ -448,6 +473,27 @@ Json App::pressure() {
   const int unit = std::max(show_, 1) - 1;
   return r.set("cycle", cycle).set("note", b).set("chosen", e.rotary() ? 3 * unit : unit).set("curves", all);
 }
+// The row by the throttle. State: cold, warn or hot where it isn't normal. The limits are estimates of where a driver should care.
+Json App::gauges() const {
+  const auto& g = live_->gauge; const bool rot = model_.spec().rotary();
+  Json out = Json::array();
+  auto put = [&](const char* id, const std::string& name, double v, const char* unit, const char* st, int digits = 0) {
+    char b[32]; snprintf(b, sizeof b, "%.*f", digits, std::fabs(v) < 0.5 * std::pow(10, -digits) ? 0.0 : v);
+    out.arr.push_back(Json::object().set("id", id).set("name", name).set("v", b).set("unit", unit).set("state", st));
+  };
+  auto level = [](double v, double cold, double warn, double hot) { return v < cold ? "cold" : v >= hot ? "hot" : v >= warn ? "warn" : ""; };
+  const double water = g.coolant_K.load() - kCelsius, oil = g.oil_K.load() - kCelsius, ex = g.exhaust_K.load() - kCelsius, room = g.headroom_K.load(), m = 100 * g.knock_margin.load(), afr = g.afr.load();
+  put("coolant", "Coolant", water, "\u00b0C", g.coolant_level.load() < 0.9 ? "hot" : level(water, 60, 108, 118));
+  put("oil", "Oil", oil, "\u00b0C", level(oil, 60, 145, 160));
+  put("exhaust", "Exhaust", ex, "\u00b0C", level(ex, -300, 900, 950));
+  put("piston", rot ? "Rotor" : "Piston", g.mover_K.load() - kCelsius, "\u00b0C", room <= 0 || g.melted.load() ? "hot" : room < 25 ? "warn" : "");
+  put("knock", "Knock margin", m, "%", m < -100 * kTraceKnock ? "hot" : m < 10 ? "warn" : "");
+  const bool fuel = !live_->limiting.load() && live_->fuel.load() && !g.melted.load();
+  if (fuel) put("afr", "AFR", afr, "", afr > 14.8 ? "warn" : "", 1); else out.arr.push_back(Json::object().set("id", "afr").set("name", "AFR").set("v", "no fuel").set("unit", "").set("state", "warn"));
+  put("torque", "Torque", live_->torque_Nm.load() / kLbFt, "lb-ft", "");
+  put("load", "Load", g.brake_Nm.load() / kLbFt, "lb-ft", "");
+  return out;
+}
 Json App::state() {
   std::lock_guard<std::mutex> lock(mutex_);
   watch();
@@ -464,7 +510,7 @@ Json App::state() {
     Json e = Json::object();
     e.set("id", live_code_ == code_ ? model_.base_id() : "").set("name", live_name_).set("cycle_deg", s.cycle_deg()).set("rpm", live_->rpm.load()).set("torque_Nm", live_->torque_Nm.load()).set("throttle", live_->plate.load())
      .set("manifold_bar", live_->manifold_Pa.load() / 1e5).set("spark_deg", live_->spark_deg.load()).set("redline_rpm", s.redline_rpm).set("limit_rpm", limit_rpm_)
-     .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("threads", live_->threads()).set("load", load_).set("note", note_).set("fresh", live_code_ == code_);
+     .set("limiting", live_->limiting.load()).set("coarseness", live_->coarseness()).set("cells", live_->cells()).set("threads", live_->threads()).set("load", load_).set("note", note_).set("fresh", live_code_ == code_).set("gauges", gauges()).set("why", power_note(s, *live_));
     r.set("engine", e);
   }
   const auto s = job_.now();
@@ -473,7 +519,8 @@ Json App::state() {
   Json q = Json::object();
   { std::lock_guard<std::mutex> l(log_mutex_); q.set("log_rev", log_rev_); }
   q.set("form_rev", form_rev_).set("result_rev", result_rev_).set("title", model_.spec().title()).set("status", status()).set("solving", job_.busy()).set("solved", current() && s->complete)
-   .set("stale", s && !s->curve.empty() && !current()).set("dirty", dirty_).set("file", path_).set("sound", sound_on_).set("code", code_);
+   .set("stale", s && !s->curve.empty() && !current()).set("dirty", dirty_).set("file", path_).set("sound", sound_on_).set("code", code_).set("throttle", throttle_)
+   .set("brake", brake_).set("air_C", std::round(10 * (cooling_.ambient_K - kCelsius)) / 10).set("radiator", cooling_.radiator).set("thermostat_C", std::round(10 * (cooling_.thermostat_K - kCelsius)) / 10).set("warmup", cooling_.speedup).set("fan", cooling_.fan == 0 ? "OFF" : cooling_.fan == 1 ? "ON" : "AUTO");
   static const char* plots[] = {"TEMP", "PRES", "VEL", "STRESS", "SOLID"};
   Json v = Json::object(), lev = Json::array(), lab = Json::array();
   for (double x : notes_.level) lev.arr.emplace_back(x);

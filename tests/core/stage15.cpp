@@ -51,15 +51,24 @@ double dB(double x) { return 20 * std::log10(x); }
 
 TEST(15, "Fuel cut at a fixed speed") {
   auto e = at(four(), 4000);
+  // Hot pipes carry sound faster and warm the air that is pumped through, and since stage 16 they stay hot for half a minute after
+  // the fire is out. So each state is heard when its temperatures have settled, which the warm-up speed-up shortens.
+  std::vector<float> b(size_t(0.6 * Live::kRate));
+  auto settle = [&] { e->speedup = 50; for (int i = 0; i < 15; i++) e->generate(b.data(), int(b.size())); e->speedup = 1; };
+  settle();
   const Heard on = hear(*e, 0.5);
   e->fuel = false;
-  std::vector<float> b(size_t(0.6 * Live::kRate)); e->generate(b.data(), int(b.size()));  // burns what is in the runners, blows the pipes clean
+  e->generate(b.data(), int(b.size()));  // burns what is in the runners, blows the pipes clean
+  const Heard hot = hear(*e, 0.5);
+  settle();
   const Heard off = hear(*e, 0.5);
   e->fuel = true;
-  e->generate(b.data(), int(b.size()));
+  settle();
   const Heard again = hear(*e, 0.5);
   note("4000 rpm, throttle open. Fuel on: %llu burns in %d cycles, blowdown %.2f bar, crest of the cycle %.2f, sound %.4f. Off: %llu, %.2f, %.2f, %.4f. On again: %llu, %.2f, %.2f, %.4f",
        (unsigned long long)on.firings, on.cycles, on.blowdown_bar, on.crest_bar, on.rms, (unsigned long long)off.firings, off.blowdown_bar, off.crest_bar, off.rms, (unsigned long long)again.firings, again.blowdown_bar, again.crest_bar, again.rms);
+  note("half a second after the cut, pipes still hot: %llu burns, blowdown %.2f bar, sound %+.1f dB. When they are cold %+.1f dB", (unsigned long long)hot.firings, hot.blowdown_bar, dB(hot.rms / on.rms), dB(off.rms / on.rms));
+  check_max("burns right after the cut", double(hot.firings), 0);
   check_range("speed while the fuel is off", e->rpm.load(), 3999, 4001, " rpm");
   check_max("burns with the fuel off", double(off.firings), 0);
   check_max("jump of the pressure as the exhaust valve opens, off over on", off.blowdown_bar / on.blowdown_bar, 0.25);

@@ -191,6 +191,6 @@ class Cylinder {
 // Works on copies: the cylinder is not changed. A cycle counts as knocking when more than kTraceKnock of the
 // charge is unburned as the knock integral reaches one.
 inline constexpr double kTraceKnock = 0.05;
-struct SparkResult { double best = 0, mbt = 0, work_J = 0; bool knock_limited = false; };
+struct SparkResult { double best = 0, mbt = 0, work_J = 0, mbt_work_J = 0; bool knock_limited = false; };
 SparkResult best_spark(const Cylinder& at_ivc, double th_ivc, double th_evo, double rpm, const Calibration& c, const Walls& w, double step_rad = 1.0 * kDeg);
 }  // namespace rl

@@ -18,6 +18,7 @@ struct Field {                                   // the solved fields of one cha
 struct Solution {                                // what is known so far; never changed once handed out
   std::string code;
   EngineSpec spec;
+  double ambient_K = 298.15;                     // of the air outside
   std::vector<EngineReport> curve;               // by rising speed
   bool complete = false;                         // all speeds are done
   double field_rpm = 0;                          // where zones and fields are taken: peak power, full throttle
@@ -28,7 +29,7 @@ struct Solution {                                // what is known so far; never 
 class SolveJob {
  public:
   using Say = std::function<void(const std::string&, bool bad)>;  // a line for the log, from any thread
-  struct Order { EngineSpec spec; std::string code; std::shared_ptr<const Tables> tables; std::vector<double> ring_mm2, seal_wear; int chamber = 0; std::shared_ptr<const Solution> known; int threads = 4; };  // known: a complete solution of the same engine, so only fields are missing
+  struct Order { EngineSpec spec; std::string code; std::shared_ptr<const Tables> tables; std::vector<double> ring_mm2, seal_wear; double ambient_K = 298.15; bool cooked = false; int chamber = 0; std::shared_ptr<const Solution> known; int threads = 4; };  // known: a complete solution of the same engine, so only fields are missing
   explicit SolveJob(Say say) : say_(std::move(say)) {}
   ~SolveJob() { stop(); }
   void start(Order o);
