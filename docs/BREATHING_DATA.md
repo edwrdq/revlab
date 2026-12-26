@@ -485,4 +485,4 @@ Short by 30.3 hp. Each line is one change by a plausible or round amount, for ra
 Each failure is explained in `BLOCKED.md`.
 
 
-**Full check:** `./check.sh --long` on a fresh clone of c264e16, the last commit that changes code. Fourteen checks fail, in the eleven places listed in `PROGRESS.md`. Every ten-minute sound run has 0 underruns. V12 at 8400 rpm: 38% of real time.
+**Full check:** `./check.sh --long` on a fresh clone of c264e16, the last commit that changes code. Of 737 checks 13 fail, in the eleven places listed in `PROGRESS.md`. Every ten-minute sound run has 0 underruns. V12 at 8400 rpm: 38% of real time.
