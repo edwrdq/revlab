@@ -1,6 +1,6 @@
 # Blocked
 
-Nine tests fail, and are left failing with their limits unchanged. Six are old. Three came in December 2026 with the sourced data of the K20A2: numbers 8, 9 and 10. Number 6 passes since the live engine has temperatures, though nothing was done about it.
+Twelve tests fail, and are left failing with their limits unchanged. Six are old: 1 to 5 and 7. Six came in December 2026 with the sourced data of the K20A2, which many tests use as their engine: 8 to 13. No code changed for them, and for each the cause was found by putting in one group of data at a time or by a run of its own. Number 6 passes since the live engine has temperatures, though nothing was done about it.
 
 ## 1. Stage 6: F20C blind, peak power
 
@@ -145,3 +145,15 @@ Since the live engine has temperatures: 0.76 dB. The numbers below are from befo
 ## 10. Stage 9: knock at 1.2 bar of boost
 
 **The spark is not held back by knock, the test wants that it is.** The test puts a turbo on the K20A2 at 9:1. With the 48 mm pipe behind the turbine the turbo makes 0.79 bar instead of the 1.2 asked for, so the charge stays 12 K cooler and doesn't knock. With the 54 mm pipe, and the new cams and ports, it knocks as before. The other checks of boost and knock pass, among them that boost costs advance. A real car with a turbo gets a wider pipe; the test's engine would need one too, but choosing the test's engine by its result would be bending the test.
+
+## 11. Stage 7: largest step between two samples, 30 s over 3 s
+
+**1.29, limit 1.1.** The test looks for clicks: the K20A2 at 5000 rpm, full throttle, 1.5 s after a start. There is no click. The largest step rises evenly, from 0.006 in the first 3 s to 0.008 after 20 s, over 5 to 10 samples of an ordinary pressure front, the same with five other seeds. The sound gets louder as walls and pipes warm: in 2 minutes its level rises by 33%, and with the old data by 35%. With the old data the steepest front hardly grew with it, 1.04 to 1.07. After a minute of running the ratio is 1.04 and 1.15 with two seeds. The narrow pipe also halves the level, which makes the front the larger part of the sound. The separate search for clicks in every engine still passes.
+
+## 12. Stage 12: two parts touch at one corner of the allowed sizes
+
+**1 pair, limit 0,** in both geometry tests. It is not the K20A2 but one of its 8 stretched copies: bore 60, stroke 110 mm, compression 14. There the drawn header touches the flywheel. The header's bore went from 37 to 38.5 mm at the port; with the old bore nothing touches. The K20A2 as it is, and the other 188 engines, are clean. It is only a picture and changes no result. The search that bends the pipes should keep clear of the flywheel at this size; that is code, and this work was to change data only.
+
+## 13. Stage 16: knock margin lost in hot air
+
+**0.90 points lost between 15 and 45 °C, the test wants 1.** That is Solve at 5000 rpm with the spark 6° late: 52.4 to 51.5%. The live engine at 6500 rpm loses 10 points, 9 to -1%. With the old data Solve lost 4.1. Hot air is thinner as well as hotter. With the new data the peak pressure falls from 64.5 to 57.4 bar, which nearly makes up for the heat; with the old it stayed at 61. With only the new cams the margin even rises by 4.8 points. So this check hangs on where the engine's breathing stands at one speed. Torque in hot air and the spark of the turbo engine pass.

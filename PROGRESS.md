@@ -29,7 +29,7 @@ The three port types on two rotors are `renesis_std` (side), `rotor2_bridge` and
 Make them again: `node tests/app/record.mjs sounds/after v8 v12` through the window, or `./build/revlab-tool wav data/engines/<engine>.json <idle|rev|slow|limiter|pull|lift> <out.wav>`. The ones from before need commit `5c62fa1`.
 
 ## Now
-All stages are built: part 1 (0 to 7), rotary (R0 to R4), part 2 (8 to 13) and the improvement run of December 2026 (14 to 17). After that the estimates of the two Hondas were replaced with sourced data (`docs/BREATHING_DATA.md`). **Nine tests fail** and are left failing, with what was tried in `BLOCKED.md`. The last three came with that data:
+All stages are built: part 1 (0 to 7), rotary (R0 to R4), part 2 (8 to 13) and the improvement run of December 2026 (14 to 17). After that the estimates of the two Hondas were replaced with sourced data (`docs/BREATHING_DATA.md`). **Twelve tests fail** and are left failing, with what was tried in `BLOCKED.md`. The last six came with that data, because many tests use the K20A2 as their engine:
 
 | Stage | Measured | Limit |
 |---|---|---|
@@ -42,6 +42,9 @@ All stages are built: part 1 (0 to 7), rotary (R0 to R4), part 2 (8 to 13) and t
 | 6: K20A2, power, its speed, speed of peak torque | 177.9 hp, 8000, 2750 rpm | 180, 7900, 5100 |
 | 8: changing cams at 3,000 rpm changes the filling at 4,000 | 1.7% | 2% |
 | 9: a turbo K20A2 at 1.2 bar knocks | no | yes |
+| 7: largest sample step, 30 s over 3 s, no click found | 1.29 | 1.1 |
+| 12: parts that touch, a K20A2 stretched to 60 × 110 mm | 1 | 0 |
+| 16: knock margin lost in air 30 K hotter | 0.90 points | 1 |
 
 The seventh of the old list, throttle to sound of the 4-rotor, went from 66.0 to 48.4 ms (limit 50) without anything being done for it (`BLOCKED.md`, 6).
 

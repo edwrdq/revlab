@@ -188,6 +188,10 @@ Check of the lobe rule: K20A2 lobes matched at 1 mm of lift (310 and 309°) inst
 
 Stage R0 and one check of stage 16 compare the solver with numbers saved from the old engine files. They now read those files from `data/reference/engines`, with the same saved numbers and limits. So a change of the solver still shows, and a change of the data can't hide one.
 
+### What else the new K20A2 changes
+
+Many tests use the K20A2 as their example engine. With its new data five of them, besides stage 6, miss a limit by a little: stages 7, 8, 9, 12 and 16. Each is explained in `BLOCKED.md`, 9 to 13. Most come from the 48 mm pipe. None had its limit or its engine changed.
+
 ## E. Header length
 
 Question: stage 5 wants the torque peak at least 100 rpm lower with a 900 mm header than with 400. It comes 18 rpm higher. Is the wave wrong, or does the test compare two separate humps?
