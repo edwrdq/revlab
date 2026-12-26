@@ -70,3 +70,43 @@ TEST(14, "Friction as Honda measured it") {
   check_max("F20C, 1500 to 8250 rpm: worst", worst[0], 0.3, " kW");
   check_max("F20B, 1500 to 7250 rpm: worst", worst[1], 0.3, " kW");
 }
+
+// Stage 5 looks at the highest point of the whole curve, which in its engine belongs to the intake. This is the same engine and the
+// header's own share: torque less that of the same engine with headers so long, 5 and 6 m, that no echo returns before the valve shuts.
+// By hand: the blowdown's crest leaves, comes back as suction, goes round once more and must be there in the middle of the overlap:
+// rpm = (middle of overlap - crest leaves) / 6 / (time ridden through the moving gas + 2 x 2L/c). The limits, set and committed before the
+// first run (docs/BREATHING_DATA.md, I): hand has steps of 388 to 1603 rpm, so at least one step of the grid, 125; at least half of its whole
+// fall; and within 25%, being 10% for the echo's time (test above) and 13% for the overlap's half width of 25 in 190 degrees.
+TEST(14, "The header's own boost follows its length") {
+  std::vector<double> rpm; for (double r = 2000; r <= 9000; r += 125) rpm.push_back(r);
+  const auto run = [&](double mm) { std::vector<double> t; for (auto& e : sweep(EngineSpec::make(Layout::Inline, 4, 86, 86, 58, mm), tables(), Calibration(), rpm, 4)) t.push_back(e.torque_Nm); return t; };
+  const auto far = run(5000), farther = run(6000);
+  double apart = 0; for (size_t i = 0; i < rpm.size(); i++) apart = std::max(apart, std::fabs(far[i] - farther[i]));
+  note("the two engines without an echo differ by at most %.1f N m", apart);
+  std::vector<double> at, hand;
+  for (double mm : {400.0, 500.0, 600.0, 700.0, 800.0, 900.0}) {
+    const EngineSpec s = EngineSpec::make(Layout::Inline, 4, 86, 86, 58, mm);
+    const double opens = s.low.intake.centre_deg - s.low.intake.duration_deg / 2, shuts = s.low.exhaust.duration_deg / 2 - s.low.exhaust.centre_deg;
+    const Echo x = echo(s, 4000);
+    const double want = (720 + (opens + shuts) / 2 - x.sent_deg) / 6 / (x.ridden_s + 2 * x.still_s);
+    std::vector<double> g = run(mm); for (size_t i = 0; i < g.size(); i++) g[i] -= 0.5 * (far[i] + farther[i]);
+    // humps that stand at least 2 N m, about 1%, above the dips on both sides; the one nearest to the hand calculation, in ratio
+    double best = 0, gain = 0; std::string all;
+    for (size_t i = 1; i + 1 < g.size(); i++) if (g[i] >= g[i - 1] && g[i] > g[i + 1]) {
+      double l = g[i], r = g[i];
+      for (size_t k = i; k-- > 0 && g[k] <= g[i];) l = std::min(l, g[k]);
+      for (size_t k = i + 1; k < g.size() && g[k] <= g[i]; k++) r = std::min(r, g[k]);
+      if (g[i] - std::max(l, r) < 2) continue;
+      const double p = rpm[i] + 125 * 0.5 * (g[i - 1] - g[i + 1]) / (g[i - 1] - 2 * g[i] + g[i + 1]);
+      all += " " + std::to_string(int(p + 0.5));
+      if (best == 0 || std::fabs(std::log(p / want)) < std::fabs(std::log(best / want))) { best = p; gain = g[i]; }
+    }
+    note("%4.0f mm: by hand %.0f rpm, the header's hump at %.0f, %+.1f N m. All its humps:%s", mm, want, best, gain, all.c_str());
+    at.push_back(best); hand.push_back(want);
+  }
+  double least = 1e9, off = 0;
+  for (size_t i = 0; i < at.size(); i++) { off = std::max(off, std::fabs(at[i] / hand[i] - 1)); if (i) least = std::min(least, at[i - 1] - at[i]); }
+  check_min("each longer header has its boost at a lower speed, smallest step", least, 125, " rpm");
+  check_min("fall from 400 to 900 mm, share of the hand calculation", 100 * (at.front() - at.back()) / (hand.front() - hand.back()), 50, "%");
+  check_max("speed of the boost against the hand calculation, worst of 6", 100 * off, 25, "%");
+}

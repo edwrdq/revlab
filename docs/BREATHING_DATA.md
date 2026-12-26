@@ -257,9 +257,9 @@ A bench reading includes the loss in the port. The solver has the port as a pipe
 
 | Lift, mm | 2.1 | 4.2 | 6.3 | 8.4 | 10.5 | 11.9 |
 |---|---|---|---|---|---|---|
-| F20C measured, cm² | 3.34 | 6.47 | 9.16 | 11.33 | 12.89 | 13.45 |
-| old law | 3.10 | 6.11 | 8.65 | 10.31 | 11.22 | 11.54 |
-| new law | 3.33 | 6.47 | 9.18 | 11.29 | 12.85 | 13.62 |
+| F20C measured, cm² | 3.34 | 6.47 | 9.15 | 11.33 | 12.90 | 13.45 |
+| old law | 3.10 | 6.10 | 8.64 | 10.32 | 11.21 | 11.54 |
+| new law | 3.33 | 6.48 | 9.19 | 11.31 | 12.86 | 13.62 |
 
 **Does it carry over to other valves?** Honda drew the F20B too, 34 mm. The law scaled to 34 mm is 5 to 8% too high at every lift. So the shape carries over and the level doesn't: it belongs to the head. With 0.934 the F20B fits within 1.7%.
 
@@ -268,7 +268,7 @@ A bench reading includes the loss in the port. The solver has the port as a pipe
 | Engine | Given | How fair |
 |---|---|---|
 | F20C | its own curve | measured |
-| K20A2 | the F20C's level at its own valve size | supported: at a lift of 0.36 of the valve's diameter five owners' benches put it 1.03 to 1.18 times the old law before its factor, middle 1.11 (weak); the F20C's curve is there at 1.13 |
+| K20A2 | the F20C's level at its own valve size | supported: at a lift of 0.36 of the valve's diameter five owners' benches put it 1.03 to 1.18 times the old law before its factor, middle 1.11 (weak); the F20C's curve is there at 1.16, inside that range and a little above its middle |
 | Single, inline-6, flat-4, V8, V12 | the F20B's level | made-up engines. It is the ordinary one of two measured four-valve heads, no more than that |
 | Exhaust valves of all | the old law with 0.96 | **not measured.** Honda shows no exhaust curve, and an intake curve says nothing about flow the other way |
 | Rotaries | their own port law | the curve can't apply: no valves |
@@ -297,3 +297,59 @@ Below 1500 rpm both curves fall away faster than the law, by up to 0.7 kW at 105
 **Which engines:** F20C its own. K20A2 the F20C's: roller rockers too, no balancer, stroke 86 against 84 mm. Assumed, not measured. The made-up engines the F20B's. Rotaries keep theirs.
 
 **The old constants stay in the code** for engine files that say `"measured": "none"`. Stages R0 and 16 use them to show that the solver itself still gives the old numbers: 4e-12 off, limit 1e-9. The old friction and intake factor no longer act on the presets; the test that they lie in their ranges (stage 6) now says nothing about those three numbers.
+
+## H. K20A2: is the data right for this engine?
+
+**The European cams are the American cams.** The FIA form describes the European engine. The American workshop manual, as quoted by owners and in scanned copies (not seen by me as a page), has the lobe heights of the RSX Type S:
+
+| Lobe height, mm | FIA, Europe, ±0.1 | US manual, 2002 to 2004 |
+|---|---|---|
+| Intake: primary, middle, secondary | 32.8, 35.6, 32.7 | 32.791, 35.534, 32.678 |
+| Exhaust: primary, middle, secondary | 32.8, 34.8, 32.7 | 32.772, 34.768, 32.661 |
+
+All six agree within 0.07 mm. Shops also sell the same two part numbers, 14110-PRB-A02 and 14120-PRB-A01, for the Civic Type R EP3 and list them for the 2003 RSX Type S. So the assumption in part C is now supported.
+
+| Question | Answer | |
+|---|---|---|
+| Units | the form turns the cam, so 1° there is 2° of crank. Checked again: 253 and 250° of crank at 1 mm valve lift, owners measured 254 and 253 | right |
+| Lift | the form's 11.7 and 10.4 mm are valve lifts with 0.23 and 0.27 mm of clearance. US manual: 0.21 to 0.25 and 0.25 to 0.29, so the same middle | right |
+| Clearance used twice? | no: it is in the lift, and the solver has none of its own | right |
+| Lobe switch | 5800 rpm in Acura's release, and in lists for both cars | right |
+| **Cam timing** | **no source.** The form has none; the lobe centres (130° without advance, 110°) and the map of the advance are estimates. The search found lifts and durations only | **estimate** |
+
+**The 48 mm exhaust stays unverified.** Searched: maker's releases, workshop manual, replacement parts, owners.
+
+| Source | Where | Says | Inside, mm |
+|---|---|---|---|
+| Owner with a ruler, January 2004, US Type S (F3) | middle pipe | about 1 7/8 inch inside | 47.6 |
+| the same | flanges: catalyst, middle pipe, rear | 2, 2 1/8, 2 1/4 necking to 2 inch inside | 51 to 54 |
+| Forum post | 2002 to 2004, and 2005 | 48 and 54 mm inside | 48, 54 |
+| Forum post, from memory | 2002 to 2004, and 2005 to 2006 | 2 and 2.25 inch, not said which side | 48 to 51, 54 to 57 |
+| Walker 56163, shops | replacement for the RSX **Base**, not the Type S | 1 3/4 inch inside | 44 |
+| FIA form | Europe, front pipe | 75 mm ±5%, a different layout | not comparable |
+
+- Inside or outside: the one measurement says inside. If it were outside, the inside would be about 45 mm.
+- Pinched bends: one post says those of the 2005 pipe "get tiny". Nobody measured one, so the size of the effect is unknown. The side runs treat it as a pipe loss of 4 in place of 2.5.
+- The best estimate for the 2002 to 2004 car stays 48 mm. Plausible: **44 to 54 mm**. Results are given for the whole range.
+
+Pages: [ruler measurement](https://honda-tech.com/forums/acura-rsx-dc5-honda-civic-ep3-32/type-s-stock-exhaust-diameter-measured-727587/), [2 and 2.25 inch](https://honda-tech.com/forums/acura-rsx-dc5-honda-civic-ep3-32/exhaust-diameter-jdm-ep3-3090381/), [Walker 56163](https://www.carid.com/walker/product-mpn-56163.html), [lobe heights](https://www.k20a.org/threads/honda-oem-k20a2-k20a3-standards-service-limits-k20a-r-k20a-eco-adjusting-in-progress.228599/) (search excerpt), [cams for the EP3](https://www.tegiwa.com/products/genuine-honda-camshafts-k-series-k20a2-civic-type-r-ep3-01-05), [cams for the RSX](https://estore.honda.com/acura/parts/view-acura-parts-catalog-detail.asp?m=2003-rsx-3-type-s-6mt&b=E++1101).
+
+**Side runs, listed before any was run.** Speeds 2000 to 8500 in steps of 250. None changes the engine file, whatever it shows.
+
+1. With the laws of before: the present data; then with one group undone at a time: cams, ports with valve angle, exhaust.
+2. With the measured laws: the same four, then flow undone, friction undone.
+3. With the measured laws: pipe and tail 44, 51, 54 and 57 mm; 48 mm with the pinched loss; intake centre 10° earlier and later.
+
+## I. A test of the header's own boost
+
+Stage 5's header test stays, with its result. The new one, in stage 14, uses the same engine and takes away what isn't the header's: the torque of an engine with 5 and 6 m headers, whose echo comes too late to matter.
+
+The hand calculation, made before the first run. The blowdown's crest leaves the valve near 530° and returns as suction. At 4000 rpm the first return is far too early for the overlap, whose middle is at 719°. The suction goes round once more and returns a second time. rpm = (719° - departure) / 6 / (first trip through the moving gas + 2 × 2L/c):
+
+| Header, mm | 400 | 500 | 600 | 700 | 800 | 900 |
+|---|---|---|---|---|---|---|
+| First trip, ms | 1.87 | 2.39 | 2.79 | 3.29 | 3.49 | 3.97 |
+| 2L/c, ms | 1.19 | 1.53 | 1.84 | 2.18 | 2.52 | 2.84 |
+| Tuned speed by hand, rpm | 7364 | 5761 | 4759 | 4048 | 3660 | 3170 |
+
+Limits: every step lower by at least 125 rpm, the grid (hand: 388 or more); a whole fall of at least half of hand's 4194 rpm; each speed within 25% of hand, from 10% for the time of the echo and 13% for the width of the overlap. I knew the sweep of part E when I set them: there the gain, measured differently, peaked from 5000 down to 2750 rpm. By that the 400 mm header may miss the 25%. The limit comes from the calculation and stays.
