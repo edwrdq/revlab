@@ -99,16 +99,17 @@ struct Calibration {
   double fmep_Pa(double p_max_Pa, double Sp) const { return friction_A_Pa + friction_B * p_max_Pa + friction_C_Pa_s_m * Sp + friction_D_Pa_s2_m2 * Sp * Sp; }
 };
 
-// Friction of an engine, bar: A + B p_max + C Sp + D Sp^2 + E Sp^4, the pressure in bar and Sp in m/s. A + C Sp is the part that
+// Friction of an engine, Pa: A + B p_max + C Sp + D Sp^2 + E Sp^4, Sp in m/s, summed in this order so that rotaries, which keep
+// their law, keep their last digit too. A + C Sp is the part that
 // swims in oil and grows as it gets thick. Honda R&D Technical Review 11-1 (1999), fig. 17, "engine friction loss" of the F20C and
 // the F20B from 1000 to 8470 and 7380 rpm. A, C and E are fitted to those curves alone, by least squares in kW, with B from
 // Chen and Flynn. Within 0.25 and 0.12 kW from 1500 rpm up. Sp^2 bends too little: 0.7 kW off at the top.
 struct Friction {
   double A, C, D, E;
-  double oily_Pa(double Sp) const { return 1e5 * (A + C * Sp); }
-  double Pa(double p_max_Pa, double Sp) const { return 1e5 * (A + C * Sp + D * Sp * Sp + E * Sp * Sp * Sp * Sp) + Calibration::friction_B * p_max_Pa; }
+  double oily_Pa(double Sp) const { return A + C * Sp; }
+  double Pa(double p_max_Pa, double Sp) const { return A + Calibration::friction_B * p_max_Pa + C * Sp + D * Sp * Sp + E * Sp * Sp * Sp * Sp; }
 };
-constexpr Friction kFrictionF20C{0.5128, 0.04966, 0, 3.436e-6}, kFrictionF20B{0.3310, 0.07843, 0, 4.319e-6};
+constexpr Friction kFrictionF20C{0.5128e5, 0.04966e5, 0, 0.3436}, kFrictionF20B{0.3310e5, 0.07843e5, 0, 0.4319};
 
 struct Walls { double K[3] = {450, 500, 400}; };  // head, piston, liner; or what a rotor has in their place
 
