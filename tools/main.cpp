@@ -47,6 +47,8 @@ int main(int argc, char** argv) {
         if (sscanf(argv[i + 1], "%lf,%lf,%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3, v + 4, v + 5) != 6) return usage();
         cal.turbulence_intensity = v[0]; cal.turbulence_decay = v[1]; cal.wall_heat = v[2]; cal.friction_A_Pa = v[3] * 1e5; cal.friction_C_Pa_s_m = v[4] * 1e5; cal.valve_discharge = v[5];
       }
+      // for studies: --measured flow,friction, each times the measured law
+      for (int i = 3; i + 1 < argc; i++) if (!strcmp(argv[i], "--measured") && sscanf(argv[i + 1], "%lf,%lf", &cal.measured_flow, &cal.measured_friction) != 2) return usage();
       const auto r = rl::sweep(s, t, cal, rpm, 4);
       printf("%s\n%s\n", s.name.c_str(), s.title().c_str());
       printf("  rpm  lb-ft     hp    VE  IMEP  PMEP  FMEP  pmax spark   mbt kn  CA50  burn resid  Texh   BTE  Pcol  Tivc  Pivc  U/Sp uv/Sp us/Sp    NO cyc\n");

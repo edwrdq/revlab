@@ -235,3 +235,65 @@ Swept: 400 to 900 mm in steps of 50, speeds in steps of 125 rpm. Full torque cur
 Where two are given they are within 0.4 N m; the higher one is the next resonance coming down. Their high cams start at 5800 and 5850 rpm, so 5900 is the lowest a high-cam hump can go. The K20A2's low cam makes nearly the same torque as its high cam, so its highest point sits at 2200 to 2800 rpm whatever the header does. From 400 to 900 mm both lose 6 to 7% of their torque above 7000 rpm and gain about 1% from 2500 to 4500: again the right way round.
 
 **So the failure says something about the test's engine, not about the header physics.** The test asks for the highest point of the curve, and in that engine it isn't the header's. A test of the header's own gain would ask the question that is meant; stage 14 already has one. This test is unchanged and still fails.
+
+# Second study: measured valve flow and friction
+
+Parts F to J, December 2026, from commit 4fd5ba7. The laws of F and G were fitted to Honda's flow and friction curves only, and committed before any engine was run with them. The curves are in `data/measured/`, read off the vector drawing of H1 (B-spline points, not pixels).
+
+## F. Valve flow
+
+**Do the definitions match?**
+
+| | Honda, fig. 16 | The solver | |
+|---|---|---|---|
+| Area | "Intake valve effective open area", cm², curves marked ø36 × 2 and ø34 × 2 | loss-free area of all intake valves of a cylinder | the same: both valves together. For one valve 13.4 cm² would be more than the whole head, 10.2 |
+| What it is an area of | not said | ideal flow from total pressure through that area | the same as a flow bench: owners' 310 cfm at 28 inches of water and about 12.7 mm (weak) is 13.6 cm² by the ideal flow law, Honda has 13.45 at 11.9 mm |
+| Pressure ratio | **not said** | whatever the engine has, up to choking | benches use 1.05 to 1.1. The solver takes the area as constant above that, as before |
+| Lift | valve lift, mm, 2 to 12 | valve lift, clearance off | the same |
+
+A bench reading includes the loss in the port. The solver has the port as a pipe, so that loss counts twice: about 1% of the flow for 94 mm at 44 mm bore, by the smooth pipe law. Not corrected.
+
+**The law.** As before two limits, curtain and throat, but with the curve's own numbers: 0.705 of the curtain, 1.13 of the throat, met with the power 2.6. The old law had 0.653 and 0.816 with power 4. Worst error 1.3% over 2.1 to 11.9 mm.
+
+| Lift, mm | 2.1 | 4.2 | 6.3 | 8.4 | 10.5 | 11.9 |
+|---|---|---|---|---|---|---|
+| F20C measured, cm² | 3.34 | 6.47 | 9.16 | 11.33 | 12.89 | 13.45 |
+| old law | 3.10 | 6.11 | 8.65 | 10.31 | 11.22 | 11.54 |
+| new law | 3.33 | 6.47 | 9.18 | 11.29 | 12.85 | 13.62 |
+
+**Does it carry over to other valves?** Honda drew the F20B too, 34 mm. The law scaled to 34 mm is 5 to 8% too high at every lift. So the shape carries over and the level doesn't: it belongs to the head. With 0.934 the F20B fits within 1.7%.
+
+**Which engines may use it:**
+
+| Engine | Given | How fair |
+|---|---|---|
+| F20C | its own curve | measured |
+| K20A2 | the F20C's level at its own valve size | supported: at a lift of 0.36 of the valve's diameter five owners' benches put it 1.03 to 1.18 times the old law before its factor, middle 1.11 (weak); the F20C's curve is there at 1.13 |
+| Single, inline-6, flat-4, V8, V12 | the F20B's level | made-up engines. It is the ordinary one of two measured four-valve heads, no more than that |
+| Exhaust valves of all | the old law with 0.96 | **not measured.** Honda shows no exhaust curve, and an intake curve says nothing about flow the other way |
+| Rotaries | their own port law | the curve can't apply: no valves |
+
+## G. Friction
+
+**What Honda measured.** Figure 17, "engine friction loss" (機械損失, mechanical loss), kW against speed, 1000 to 8470 rpm for the F20C and to 7380 for the F20B. **The paper doesn't say** whether the engine was fired or motored, whether pumping is in it, which accessories were on, or how warm the oil was. Taken here as: warm oil, full load, no pumping. If it was motored, the load's share is missing and the true loss is up to 0.3 bar higher. If pumping is in it, the true one is lower by about as much or more. The two errors have opposite signs.
+
+**The law.** FMEP = A + B p_max + C Sp + E Sp⁴. B stays Chen and Flynn's 0.005 and takes part of the measured loss for itself, with the solved peak pressure of each speed. The other three are fitted in kW, because the plot can be read equally well everywhere in kW. The usual Sp² can't follow the curve: 0.7 kW off at the top. Sp⁴ was the best of the powers 2, 3 and 4 for both engines, each on its own.
+
+| | A, bar | C, bar s/m | E, bar s⁴/m⁴ | Worst error from 1500 rpm |
+|---|---|---|---|---|
+| F20C: roller rockers, no balancer | 0.5128 | 0.04966 | 3.436e-6 | 0.25 kW |
+| F20B: plain rockers, balancer shafts | 0.3310 | 0.07843 | 4.319e-6 | 0.13 kW |
+
+| Speed | 1500 | 2000 | 3000 | 4000 | 5000 | 6000 | 7000 | 8000 | 8450 |
+|---|---|---|---|---|---|---|---|---|---|
+| F20C measured, bar | 0.97 | 1.16 | 1.34 | 1.51 | 1.74 | 2.04 | 2.44 | 2.94 | 3.2 |
+| error of the law, kW | 0.25 | -0.05 | -0.07 | -0.17 | 0.03 | 0.21 | -0.01 | -0.04 | -0.03 |
+| F20B measured, bar | 1.02 | 1.18 | 1.42 | 1.70 | 2.08 | 2.56 | 3.16 | | |
+
+Below 1500 rpm both curves fall away faster than the law, by up to 0.7 kW at 1050 rpm. That is odd for friction, which rises when films break down, so the law doesn't follow it. Only the live engine runs there. Above 8450 rpm the F20C's law is an extrapolation.
+
+**Oil temperature** acts as before, on A + C Sp only. That part is 1.21 bar at 14 m/s, against 1.52 before, so cold oil costs a little less in absolute terms and more as a share.
+
+**Which engines:** F20C its own. K20A2 the F20C's: roller rockers too, no balancer, stroke 86 against 84 mm. Assumed, not measured. The made-up engines the F20B's. Rotaries keep theirs.
+
+**The old constants stay in the code** for engine files that say `"measured": "none"`. Stages R0 and 16 use them to show that the solver itself still gives the old numbers: 4e-12 off, limit 1e-9. The old friction and intake factor no longer act on the presets; the test that they lie in their ranges (stage 6) now says nothing about those three numbers.

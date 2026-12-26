@@ -276,6 +276,9 @@ EngineSpec EngineSpec::from_json(const Json& j) {
   numbers(s, j);
   s.intake_valves = int(j.get("intake_valves", double(s.intake_valves))); s.exhaust_valves = int(j.get("exhaust_valves", double(s.exhaust_valves)));
   s.exhausts = int(j.get("exhausts", double(s.exhausts)));
+  const std::string who = j.get("measured", "f20b");
+  if (who != "f20c" && who != "f20b" && who != "none") throw std::runtime_error("measured must be f20c, f20b or none");
+  s.measured = who == "f20c" ? Measured::F20C : who == "none" ? Measured::None : Measured::F20B;
   if (auto* c = j.find("crank_pins_deg")) s.pin_deg = c->numbers();
   if (auto* c = j.find("firing_order")) { s.firing_order.clear(); for (double v : c->numbers()) s.firing_order.push_back(int(v)); }
   if (auto* c = j.find("bank")) { s.bank.clear(); for (double v : c->numbers()) s.bank.push_back(int(v)); }

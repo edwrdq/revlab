@@ -104,7 +104,7 @@ Model Model::example(const std::string& id, const Loader& load) {
 Json Model::plain(const EngineSpec& s, const Json& from) {
   Json j = Json::object();
   if (s.rotary()) j.set("layout", "rotary").set("rotors", s.rotors).set("eccentricity_mm", s.eccentricity_mm).set("radius_mm", s.radius_mm).set("width_mm", s.width_mm).set("split_deg", s.split_deg);
-  else { static const char* l[] = {"inline", "v", "flat"}; j.set("layout", l[int(s.layout)]).set("cylinders", s.cylinders).set("bore_mm", s.bore_mm).set("stroke_mm", s.stroke_mm).set("cam_percent", s.cam_percent); }
+  else { static const char* l[] = {"inline", "v", "flat"}; j.set("layout", l[int(s.layout)]).set("cylinders", s.cylinders).set("bore_mm", s.bore_mm).set("stroke_mm", s.stroke_mm).set("cam_percent", s.cam_percent); if (s.measured != Measured::F20B) j.set("measured", s.measured == Measured::F20C ? "f20c" : "none"); }
   j.set("compression", s.compression).set("header_mm", s.header_mm).set("ignition_deg", s.ignition_deg).set("afr", s.afr).set("boost_bar", s.boost_bar).set("redline_rpm", s.redline_rpm).set("limit_rpm", s.limit_rpm).set("octane", s.octane);
   for (const char* k : {"ignition_map", "fuel_map"}) if (const Json* m = from.find(k)) j.set(k, *m);
   return j;

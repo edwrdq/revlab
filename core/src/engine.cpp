@@ -10,6 +10,18 @@
 #include <thread>
 
 namespace rl {
+double intake_area(double L, double D, double level) {
+  // The two limits of valve_area, met more softly and with both numbers from the measured curve: 0.705 of the curtain and 1.13 of the
+  // same throat. Above 1 because the real seat is wider than 0.87 of the head. Within 0.4% rms of the F20C from 2 to 12 mm.
+  const double curtain = 0.705 * kPi * D * L, Dt = 0.87 * D, stem = 0.16 * D, throat = 1.13 * kPi / 4 * (Dt * Dt - stem * stem);
+  return level * curtain * std::pow(1 + std::pow(curtain / throat, 2.6), -1 / 2.6);
+}
+Friction friction_law(const EngineSpec& s, const Calibration& cal) {
+  if (s.rotary() || s.measured == Measured::None) return {cal.friction_A_Pa / 1e5, cal.friction_C_Pa_s_m / 1e5, Calibration::friction_D_Pa_s2_m2 / 1e5, 0};
+  Friction f = s.measured == Measured::F20C ? kFrictionF20C : kFrictionF20B;
+  f.A *= cal.measured_friction; f.C *= cal.measured_friction; f.E *= cal.measured_friction;
+  return f;
+}
 double valve_area(double L, double D, double cd) {
   // Two limits in series: the curtain under the head at small lift, with a discharge coefficient of 0.68, and the
   // throat (0.87 of the head diameter, less the stem) at large lift, with 0.85. Heywood ch. 6.3 gives curtain
@@ -68,13 +80,14 @@ std::unique_ptr<Openings> make_openings(const EngineSpec& s, const Calibration& 
     add(s.exhaust_port);
     return std::make_unique<RotorPorts>(*remembered<RotorPorts>(key, [&] { return std::make_shared<const RotorPorts>(rotor_geometry(s), s); }));
   }
-  return std::make_unique<PistonValves>(s, cal.valve_discharge);
+  return std::make_unique<PistonValves>(s, cal.valve_discharge, cal.measured_flow);
 }
 
 Engine::Engine(EngineSpec spec, std::shared_ptr<const Tables> tables, const Calibration& cal, const Grid& grid, const Ambient& amb)
     : s_(std::move(spec)), tab_(std::move(tables)), cal_(cal), amb_(amb), gas_(std::make_shared<GasModel>(14.7 / s_.afr)), net_(*gas_, grid.single) {
   afr_ = s_.afr;
   if (s_.rotary()) { const RotaryCalibration& q = cal_.rotary; cal_.wall_heat = q.wall_heat; cal_.friction_A_Pa = q.friction_A_Pa; cal_.friction_C_Pa_s_m = q.friction_C_Pa_s_m; }
+  rub_ = friction_law(s_, cal_);
   chamber_ = make_chamber(s_, cal_); ports_ = make_openings(s_, cal_);
   for (double a : s_.firing_angles_deg()) fire_.push_back(a * rl::kDeg);
   const size_t n = size_t(s_.cylinders);
@@ -245,7 +258,7 @@ double Engine::local_angle(int i) const {
   return a;
 }
 
-PistonValves::PistonValves(const EngineSpec& s, double discharge) : s_(s), discharge_(discharge) {}
+PistonValves::PistonValves(const EngineSpec& s, double discharge, double measured_flow) : s_(s), discharge_(discharge), level_(s.measured == Measured::None ? 0 : measured_flow * (s.measured == Measured::F20C ? 1 : kFlowF20B)) {}
 void PistonValves::set_speed(double rpm) {
   const bool hi = s_.crossover_rpm > 0 ? rpm >= s_.crossover_rpm : true;
   const CamSet& c = hi ? s_.high : s_.low;
@@ -253,7 +266,7 @@ void PistonValves::set_speed(double rpm) {
   in_ = {(c.intake.centre_deg - adv) * d, c.intake.duration_deg / 2 * d, c.intake.lift_mm * 1e-3};
   ex_ = {(720 - c.exhaust.centre_deg) * d, c.exhaust.duration_deg / 2 * d, c.exhaust.lift_mm * 1e-3};
 }
-double PistonValves::intake(double th) { const double L = in_.at(th); return L > 0 ? s_.intake_valves * valve_area(L, s_.intake_valve_mm * 1e-3, discharge_) : 0; }
+double PistonValves::intake(double th) { const double L = in_.at(th); return L > 0 ? s_.intake_valves * (level_ > 0 ? intake_area(L, s_.intake_valve_mm * 1e-3, level_) : valve_area(L, s_.intake_valve_mm * 1e-3, discharge_)) : 0; }
 double PistonValves::exhaust(double th) { const double L = ex_.at(th); return L > 0 ? s_.exhaust_valves * valve_area(L, s_.exhaust_valve_mm * 1e-3, discharge_) : 0; }
 
 void Engine::set_ports() {
@@ -670,8 +683,8 @@ void Engine::end_of_cycle(int i) {
   if (live_) for (int k = 0; k < 3; k++) heat_sum_[k] += c.cyc.heat[k];  // to the heat masses, see heat_cycle
   else for (int k = 0; k < 3; k++) { const auto m = chamber_->cooling(k); relax(w.K[k], m.K, c.cyc.heat[k], m.m2, m.m2K_W); }
   const double Sp = chamber_->rubbing_speed(rpm);
-  double fmep = cal_.fmep_Pa(c.cyc.p_max, Sp);
-  if (live_) fmep += (oil_drag(heat.T[HeatModel::Oil]) - 1) * (cal_.friction_A_Pa + cal_.friction_C_Pa_s_m * Sp);  // what the oil resists grows as it gets thick
+  double fmep = rub_.Pa(c.cyc.p_max, Sp);
+  if (live_) fmep += (oil_drag(heat.T[HeatModel::Oil]) - 1) * rub_.oily_Pa(Sp);  // what the oil resists grows as it gets thick
   fmep_ += 0.5 * (fmep - fmep_);
   q.knock_integral = c.knock_integral;
   if (wears) { const double mm2 = knock_wear_mm2(q.knock); if (s_.rotary()) seal_wear[size_t(i)] = std::min(seal_wear[size_t(i)] + mm2 / cal_.rotary.leak_mm2, 13.0); else ring_mm2[size_t(i)] = std::min(ring_mm2[size_t(i)] + mm2, 6.0); }
@@ -765,7 +778,7 @@ EngineReport Engine::report() const {
   }
   const double fa = 1 / afr_;
   r.ve = air / (1 + fa) / (rho * Vd);  // what passed the valves is air and its fuel
-  r.fmep_Pa = cal_.fmep_Pa(r.p_max_Pa, chamber_->rubbing_speed(r.rpm));
+  r.fmep_Pa = rub_.Pa(r.p_max_Pa, chamber_->rubbing_speed(r.rpm));
   r.bmep_Pa = r.imep_Pa - r.fmep_Pa;
   r.torque_Nm = r.bmep_Pa * s_.swept_m3() / chamber_->cycle();
   r.power_W = r.torque_Nm * omega;

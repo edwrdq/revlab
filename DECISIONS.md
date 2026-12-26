@@ -108,3 +108,10 @@
 - **Honda's measured valve flow and friction are not used.** They contradict the solver's shared law and constant, and those are physics. Written up as a finding.
 - **Tests that compare with saved numbers read the engine files those numbers came from,** `data/reference/engines`. Limits and numbers are unchanged. Without this, stage R0 and stage 16 would report a change of the solver where only data changed.
 - **No other session's process is paused or slowed any more.** Long runs use idle priority, timed tests wait for a quiet machine.
+
+## Measured flow and friction, December 2026
+- **Two measured heads, two levels.** Honda drew flow and friction for the F20C and the F20B. The F20C and K20A2 get the first, the made-up piston engines the second. One curve for all would have been wrong by 7% for one of them. The choice is a key in the engine file, `measured`, so it is data.
+- **The calibrated constants are untouched** and still rule turbulence, wall heat and exhaust valves. No refit: the laws were fitted to flow and friction only.
+- **Sp⁴ instead of the brief's Sp².** The brief names Chen and Flynn's form. The measured curve doesn't fit it, and measurement was the task.
+- **Honda's friction is read as warm, full load, without pumping,** since the paper doesn't say. See part G for what each other reading would mean.
+- **Old numbers are compared with old laws.** The frozen files of R0 and stage 16 now include the five made-up piston engines, and all ask for the laws of then. Same saved numbers and limits.

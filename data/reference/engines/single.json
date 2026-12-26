@@ -1,0 +1,1 @@
+{ "id": "single", "name": "Single 0.5 L", "measured": "none", "layout": "inline", "cylinders": 1, "bore_mm": 86, "stroke_mm": 86, "cam_percent": 45, "header_mm": 700, "inertia_kg_m2": 0.12, "idle_rpm": 1100, "redline_rpm": 7000, "limit_rpm": 7400 }

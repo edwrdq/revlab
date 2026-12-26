@@ -43,7 +43,7 @@ struct LiftCurve {  // smooth lift with continuous acceleration that starts and 
 // Valves on cams, one or two sets of lobes.
 class PistonValves final : public Openings {
  public:
-  PistonValves(const EngineSpec& s, double discharge);
+  PistonValves(const EngineSpec& s, double discharge, double measured_flow);
   void set_speed(double rpm) override;
   double intake(double th) override;
   double exhaust(double th) override;
@@ -54,11 +54,16 @@ class PistonValves final : public Openings {
   void take_state(const Openings& o) override { const auto& v = static_cast<const PistonValves&>(o); in_ = v.in_; ex_ = v.ex_; }
  private:
   const EngineSpec& s_;
-  double discharge_;
+  double discharge_, level_;
   LiftCurve in_, ex_;
 };
 // Effective flow area of one valve, m2. See DECISIONS.md for the discharge data.
 double valve_area(double lift_m, double head_d_m, double discharge);
+// The same for an intake valve, from measured heads: Honda R&D Technical Review 11-1 (1999), fig. 16. `level` is 1 for the F20C, and
+// kFlowF20B for the F20B, whose 34 mm valves flow that much of what the F20C's 36 mm ones would at their size.
+double intake_area(double lift_m, double head_d_m, double level);
+constexpr double kFlowF20B = 0.934;
+Friction friction_law(const EngineSpec& s, const Calibration& cal);
 
 struct CylinderReport {  // one finished cycle of one cylinder
   double imep_Pa = 0, pmep_Pa = 0, p_max_Pa = 0, air_kg = 0, fuel_kg = 0, heat_J = 0, spark_deg = 0, mbt_deg = 0, knock = -1, residual = 0;
@@ -184,7 +189,7 @@ class Engine {
   void set_ambient(double T_K);                                    // of the air outside; the live engine changes it in small steps
   // Live only: where the wall heat and the friction go, once a cycle. Solve keeps its walls at what a warm, well cooled engine has.
   HeatModel heat;
-  double thick_oil_torque() const { return live_ ? (oil_drag(heat.T[HeatModel::Oil]) - 1) * (cal_.friction_A_Pa + cal_.friction_C_Pa_s_m * chamber_->rubbing_speed(crank_rpm())) * s_.swept_m3() / chamber_->cycle() : 0; }  // N m more friction than with oil at 100 C
+  double thick_oil_torque() const { return live_ ? (oil_drag(heat.T[HeatModel::Oil]) - 1) * rub_.oily_Pa(chamber_->rubbing_speed(crank_rpm())) * s_.swept_m3() / chamber_->cycle() : 0; }  // N m more friction than with oil at 100 C
   double exhaust_K() const { return T_exh_; }                      // where the headers end, mean of the last cycle
   void walls_from_heat();                                          // after heat has been set from outside, before the first step
   double crank_rpm() const { return omega * 60 / (2 * kPi); }
@@ -203,6 +208,7 @@ class Engine {
   EngineSpec s_;
   std::shared_ptr<const Tables> tab_;
   Calibration cal_;
+  Friction rub_{};
   Ambient amb_;
   std::shared_ptr<const GasModel> gas_;
   std::shared_ptr<const WorkingChamber> chamber_;

@@ -1,6 +1,6 @@
 // The split between a working chamber and the rest must not change a piston engine. data/reference/piston_before.txt was
-// written by the commit before the split. The two Hondas have newer data since (docs/BREATHING_DATA.md); the files they had
-// then are in data/reference/engines.
+// written by the commit before the split. Data, valve flow and friction have changed since
+// (docs/BREATHING_DATA.md); data/reference/engines has the files of then, which also ask for the laws of then.
 #include <algorithm>
 #include <cmath>
 #include <fstream>

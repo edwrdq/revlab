@@ -24,6 +24,10 @@ struct TuneMap {
   double at(double rpm, double load_bar, double none) const;
 };
 
+// Whose measured intake flow and friction an engine is given (docs/BREATHING_DATA.md, F and G). None: the laws of before those
+// measurements, with the calibrated constants. A rotary has its own laws and ignores this.
+enum class Measured { None, F20B, F20C };
+
 struct EngineSpec {
   std::string id, name;
   Layout layout = Layout::Inline;
@@ -38,6 +42,7 @@ struct EngineSpec {
   // valves
   int intake_valves = 2, exhaust_valves = 2;
   double intake_valve_mm = 0, exhaust_valve_mm = 0;
+  Measured measured = Measured::F20B;  // file key "measured": "f20c", "f20b" or "none"
   CamSet low, high;
   double crossover_rpm = 0;       // 0: only the low set is used
   std::vector<std::pair<double, double>> phasing;  // rpm, intake cam advance in degrees
