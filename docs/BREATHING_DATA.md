@@ -371,3 +371,98 @@ Limits: every step lower by at least 125 rpm, the grid (hand: 388 or more); a wh
 | Worst speed against hand | 32% off, at 400 mm; 23% at 500, 13% or less from 600 up | at most 25% | **fails** |
 
 **The header's boost does fall as the header gets longer, at every step, by 2199 rpm in all.** From 600 mm up it lies within 13% of the hand calculation. For short headers the calculation is too high: it treats the pulse as a sharp crest and the overlap as an instant, and at 400 mm the echo takes less time than the blowdown lasts. So the two misses say that hand calculation and solver agree on direction, not closely on speed. Both limits stay, and the test stays failing.
+
+## J. Results
+
+### Before and after
+
+Full load, 250 rpm steps. Before: 4fd5ba7. The only change is the measured flow and friction of F and G. No input value and no constant was fitted to power or torque.
+
+| | Before | After | Target |
+|---|---|---|---|
+| **K20A2** power | 177.9 hp at 8000 | **187.7 at 7500** | 200 at 7400 |
+| torque | 136.5 lb-ft at 2750 | **137.6 at 2750** | 142 at 6000 |
+| **F20C** power | 195.7 at 8000 | **209.7 at 8000** | 240 at 8300 |
+| torque | 141.6 at 6250 | **150.0 at 6250** | 153 at 7500 |
+| **Renesis High Power** power | 220.3 at 8750 | 220.3 at 8750 | 238 at 8500 |
+| torque | 141.5 at 5750 | 141.5 at 5750 | 159 at 5500 |
+| **Renesis Standard** power | 197.0 at 8000 | 197.0 at 8000 | 197 at 7200 |
+| torque | 142.9 at 6000 | 142.9 at 6000 | 164 at 5000 |
+
+- **The F20C now passes its blind power test**: 209.7 against 204. It is still blind in power and torque; its flow and friction curves are now an input. It is still 13% short of the real engine.
+- **The K20A2 passes in power and its speed.** It still fails in the speed of peak torque.
+- The rotaries have neither valves nor this friction law, so nothing changes.
+
+What each law does alone, in hp and lb-ft against the present result:
+
+| Undone | K20A2 | F20C |
+|---|---|---|
+| none | 187.7 at 7500, 137.6 at 2750 | 209.7, 150.0 |
+| flow | 182.3 at 7750, 137.5 at 2750 | 200.5, 146.5 |
+| friction | 183.3 at 8000, 136.7 at 2750 | 205.0, 145.1 |
+| both | 177.9 at 8000, 136.5 at 2750 | 195.7, 141.6 |
+
+### Why the K20A2's torque peaks at 2750 rpm
+
+Full curves: `data/side_runs/`. One group undone at a time, from the present data:
+
+| Undone | Old laws: low cam's hump | high cam's hump | Measured laws: low cam's hump | high cam's hump | Power, measured laws |
+|---|---|---|---|---|---|
+| none | **136.5 at 2750** | 126.7 at 7000 | **137.6 at 2750** | 136.9 at 7000 | 187.7 |
+| cams | **135.7** at 2750 | 129.1 at 6750 | 137.1 at 2750 | **139.7 at 6750** | 188.9 |
+| ports, valve angle | **136.5** at 2750 | 125.8 at 7250 | **137.8** at 2750 | 135.5 at 7000 | 189.8 |
+| 48 mm exhaust (back to 54) | **137.2** at 2750 | 135.5 at 6750 | 138.3 at 2750 | **146.0 at 7000** | 199.0 |
+
+The low cam's hump hardly moves in any run, 135.7 to 138.3. **The torque peak "moved" because the high cam's hump sank below it.** The 48 mm pipe did most of that: 9 lb-ft both times. The cams took 2 to 3, the ports nothing. With the old laws no single group brings the peak back; it took cams and pipe together. With the measured laws either one does, and the two humps are now only 0.7 lb-ft apart.
+
+A real K20A2 has 142 at 6000 rpm. The model's high-cam hump sits 750 to 1250 rpm too high in every run, whatever the pipe. So even the 54 mm pipe wouldn't pass the test, whose limit is 6900. What sets that speed are lengths and cam timing, both still estimates.
+
+### The K20A2 with the exhaust anywhere in its plausible range
+
+| Pipe and tail, inside | Power | Low cam's hump | High cam's hump |
+|---|---|---|---|
+| 44 mm | 173.8 at 7500 | 136.4 at 2750 | 127.4 at 6750 |
+| **48 mm, used, unverified** | **187.7 at 7500** | **137.6 at 2750** | **136.9 at 7000** |
+| 48 mm, pinched bends as loss 4 | 181.5 at 7500 | 137.0 at 2750 | 132.2 at 7000 |
+| 51 mm | 195.0 at 7500 | 138.0 at 2750 | 142.7 at 7000 |
+| 54 mm | 199.0 at 7500 | 138.3 at 2750 | 146.0 at 7000 |
+| 57 mm | 201.4 at 7500 | 138.5 at 2750 | 148.4 at 7000 |
+
+**So the K20A2 makes 174 to 199 hp and 136 to 146 lb-ft, depending on a pipe nobody has measured with a caliper.** 54 mm would look best against the target. That is no evidence for it, and the file keeps 48.
+
+Cam timing, the other thing without a source: intake 10° earlier gives 182.2 hp at 7250, 10° later 189.2 at 8000. There the low cam's hump falls to 136.6 at 4750 and the high one has 136.5.
+
+### What is left for the F20C
+
+Short by 30.3 hp. Each line is one change by a plausible or round amount, for ranking only; none is used. Curves: `data/side_runs/f20c_rank.csv`.
+
+| Change | Power | Torque | What is known |
+|---|---|---|---|
+| Header secondary 1.5 times as long | -8.9 | +2.8 | "long secondaries", no figure |
+| **Heat to the walls 20% lower** | **+6.5** | **+4.3** | a calibrated constant, range 1 to 2 |
+| Header primary 25% longer | -5.6 | +1.9 | estimate |
+| Intake cam 10° earlier | -5.1 | +1.2 | one weak source |
+| Friction 10% lower | +4.5 | +2.0 | measured, but not how (part G) |
+| Exhaust valves flow 16% more, as the intake's do | +3.3 | +0.3 | **not measured** |
+| Exhaust pipe and tail 63 mm | +2.9 | +2.7 | 57 mm, one owner |
+| Intake flow 5% higher | +2.8 | +0.6 | measured, 1.3% off at worst |
+| No loss in filter and duct | +2.5 | +1.1 | estimate |
+| Header 2 mm wider | -2.2 | 0 | one owner |
+| Catalyst and muffler loss 1.5 in place of 2.5 | +1.6 | +1.6 | Honda: 42% less than a ceramic one |
+| Throttle 66 mm | +1.5 | +0.6 | 62 to 63 mm, weak |
+| Intake cam 10° later | +0.4 | -4.2 | |
+| Header primary 25% shorter | -0.2 | -7.5 | estimate |
+| 100 octane | 0 | 0 | knock doesn't limit it at full power |
+
+**No single thing explains it.** All gains added up come to 26 hp, short of the 30, and they wouldn't add up fully. The largest is heat to the walls. That constant is one of the six fitted to the K20A2, when valve flow and friction were still wrong, so it may have been compensating. A measured heat balance is the evidence to look for. After it: the way friction was measured, and flow of the exhaust valves.
+
+### Measured, and still estimated
+
+| | F20C | K20A2 | Made-up engines |
+|---|---|---|---|
+| Intake valve flow | **measured** | level taken from the F20C, supported by weak benches | F20B's level |
+| Friction | **measured**, method not stated | taken from the F20C | F20B's |
+| Lobes | weak, one owner's cam card | **maker's data**, now shown to be the American cams too | made up |
+| Cam timing, advance | weak | **estimate** | made up |
+| Exhaust pipe | weak, one owner | **unverified**, 44 to 54 mm | made up |
+| Header lengths, exhaust valve flow, wall heat | estimate | estimate | made up |

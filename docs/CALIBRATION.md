@@ -11,6 +11,8 @@ Six numbers may be calibrated. There is one set for every engine, and none is ti
 | Friction C | 0.04 to 0.12 bar/(m/s) | Chen-Flynn, commonly 0.09 |
 | Valve discharge, times the lift curve | 0.85 to 1.15 | scatter between published four-valve heads |
 
+**Since December 2026** friction A and C no longer act on piston engines, and valve discharge acts on exhaust valves only. Honda's measured curves took their place (`BREATHING_DATA.md`, F and G). The frozen values are unchanged; they still rule engine files that say `"measured": "none"`.
+
 ## Log
 
 - Before any engine run: all at 1.0 except wall heat 1.3 (a middle value, to be settled on the K20A2). Friction A 0.4 bar and C 0.09 bar/(m/s).
@@ -215,6 +217,10 @@ In the study of real engine data (`docs/BREATHING_DATA.md`), December 2026, cons
 18. **F20C,** new data, what-ifs outside the repository: valve flow × 1.13 as Honda measured 207.0 hp and 144.6 lb-ft; friction C 0.082, Honda's friction at 8000 rpm, 200.5 and 144.1; both 211.8 and 147.0. Not adopted: they are changes of the physics.
 19. **Standard Power,** unchanged, 2000 to 8500 in steps of 250: 197.0 hp at 8000, 142.9 lb-ft at 6000.
 20. **F20C,** new data, header 400 to 900 mm in steps of 50, 2000 to 9500 in steps of 125: `data/header_sweep/f20c.csv`.
+21. d3cda3e's physics, measured intake flow and friction, committed at c4756eb before any run: **F20C 209.7 hp at 8000, 150.0 lb-ft at 6250.** Standard Power unchanged, 197.0 and 142.9.
+22. F20C, flow undone: 200.5 hp, 146.5 lb-ft. Friction undone: 205.0, 145.1. Both: 195.7, 141.6.
+23. F20C, 15 single changes for ranking, none used: table in `BREATHING_DATA.md`, J.
+24. Stages 6 and R3 of `check.sh`: the same numbers as 21.
 
 Renesis High Power, unchanged and with one change each, 4500 to 9000 in steps of 500: 141.3 lb-ft, 220.3 hp unchanged; port flow 0.80 instead of 0.72: 143.1, 226.9; 0.64: 138.5, 210.3; all evaporation heat from the air: 147.4, 227.3; half the wall heat during gas exchange: 142.7, 218.2; half the extra loss heads: 143.4, 229.1; half the runner friction: 142.1, 223.9.
 

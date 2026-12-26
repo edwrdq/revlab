@@ -10,9 +10,11 @@ Values marked **estimate** were chosen by the reasoning beside them, before the 
 | Bore × stroke, compression | 86.0 × 86.0 mm, 11.0:1 | [1], [3] |
 | Rod length | 139 mm | [5] |
 | Valves | 35 and 30 mm, two each | [4], [11] |
-| Cam lobes | 243/249° at 6.95/6.85 mm; 294/291° at 11.7/10.4 mm | [11], fitted to its lift table; the car is the European one with this engine |
+| Cam lobes | 243/249° at 6.95/6.85 mm; 294/291° at 11.7/10.4 mm | [11], fitted to its lift table. The car is the European one with this engine; its lobe heights are those of the US manual within 0.07 mm (`BREATHING_DATA.md`, H) |
 | High cam from | 5800 rpm | [2] |
 | Firing order, crank | 1-3-4-2, pins at 0, 180, 180, 0 | normal for an inline-4 |
+| Intake valve flow | the F20C's curve at 35 mm | [8], another engine; owners' benches of K20A2 heads agree within their scatter |
+| Friction | the F20C's curve | [8], **assumed** the same: roller rockers, no balancer, nearly the same stroke |
 | Intake cam centre | 130° after top centre with no advance, 0 to 50° of advance | range [2]. Centre is an **estimate**: puts the usual 100 to 110° centre in the middle of the range |
 | Cam advance over speed at full load | 20° at 1500, 35 at 2500, 40 at 4500, 32 at 6000, 25 at 7400, 18 at 8400 rpm | **estimate**: early closing for torque in the middle, later for filling at the top, as such maps are normally shaped |
 | Exhaust cam centre | 110° before top centre | **estimate**: usual for four valves with this duration |
@@ -24,7 +26,7 @@ Values marked **estimate** were chosen by the reasoning beside them, before the 
 | Throttle | 62 mm | [11] |
 | Inlet duct | 500 mm × 70 mm, one extra velocity head for filter and box | **estimate** |
 | Header | 4-2-1, 380 mm with port, 38.5 to 41.5 mm, then 350 mm × 47 mm | port side of the bore [11]. The rest is an **estimate**: lengths fit behind a transverse engine |
-| Exhaust | 2.0 m × 48 mm with 2.5 velocity heads for the catalyst and bends,  14 L muffler with 1.5 times the pipe area between its chambers, 500 mm × 48 mm tail | bore **weak** [12]. The rest is an **estimate** |
+| Exhaust | 2.0 m × 48 mm with 2.5 velocity heads for the catalyst and bends,  14 L muffler with 1.5 times the pipe area between its chambers, 500 mm × 48 mm tail | bore **unverified** [12], plausible from 44 to 54 mm (`BREATHING_DATA.md`, H and J). The rest is an **estimate** |
 | Rotating inertia, reciprocating mass | 0.15 kg m², 0.55 kg per cylinder | **estimate** |
 
 ## Honda F20C (2001 to 2002 S2000, US)
@@ -37,6 +39,8 @@ Values marked **estimate** were chosen by the reasoning beside them, before the 
 | Included valve angle | 51° | [7] |
 | Intake valve | 36 mm, two | [8] |
 | High cam from | 5850 rpm | [7] |
+| Intake valve flow | 13.45 cm² for both valves at 11.9 mm; law within 1.3% of the curve | [8], figure 16 |
+| Friction | 1.51 bar at 4000, 2.94 at 8000 rpm; law within 0.25 kW from 1500 rpm | [8], figure 17. It doesn't say how it was measured |
 | Exhaust valve | 31 mm, two | **weak**, a parts list; [8] says 2 mm more than the F20B's |
 | Low cams | 240/240° at 8.0/7.7 mm | **estimate**: the K20A2's low cams, a little more lift for the higher speed range |
 | High cams | 288/284° at 12.15/11.1 mm | **weak** [13]: 247/243° at 1 mm of lift |
@@ -51,7 +55,7 @@ Values marked **estimate** were chosen by the reasoning beside them, before the 
 
 ## Other presets
 
-The single, inline-6, flat-4, V8 and V12 are typical engines, not models of a product. Bore, stroke, compression and header length are in their files. Everything else follows from bore, stroke and layout by the rules in `core/src/spec.cpp`, all **estimate**.
+The single, inline-6, flat-4, V8 and V12 are typical engines, not models of a product. Bore, stroke, compression and header length are in their files. Everything else follows from bore, stroke and layout by the rules in `core/src/spec.cpp`, all **estimate**. Their intake flow and friction are those of Honda's F20B in [8]: a measured ordinary four-valve engine, not theirs. Exhaust valve flow of every piston engine is an **estimate**, as is the port flow of the rotaries.
 
 ## Sources
 
