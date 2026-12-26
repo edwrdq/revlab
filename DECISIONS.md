@@ -115,3 +115,6 @@
 - **Sp⁴ instead of the brief's Sp².** The brief names Chen and Flynn's form. The measured curve doesn't fit it, and measurement was the task.
 - **Honda's friction is read as warm, full load, without pumping,** since the paper doesn't say. See part G for what each other reading would mean.
 - **Old numbers are compared with old laws.** The frozen files of R0 and stage 16 now include the five made-up piston engines, and all ask for the laws of then. Same saved numbers and limits.
+- **The 48 mm exhaust stays,** though with 54 the tests of stages 8 and 9 would pass and the power would look better. No better source was found.
+- **The new header test keeps its limits** after missing two. Its reference was repaired once, for a fault visible without its result.
+- **Friction is summed in the old order,** so that rotaries give the same bits as before.

@@ -29,22 +29,34 @@ The three port types on two rotors are `renesis_std` (side), `rotor2_bridge` and
 Make them again: `node tests/app/record.mjs sounds/after v8 v12` through the window, or `./build/revlab-tool wav data/engines/<engine>.json <idle|rev|slow|limiter|pull|lift> <out.wav>`. The ones from before need commit `5c62fa1`.
 
 ## Now
-All stages are built: part 1 (0 to 7), rotary (R0 to R4), part 2 (8 to 13) and the improvement run of December 2026 (14 to 17). After that the estimates of the two Hondas were replaced with sourced data (`docs/BREATHING_DATA.md`). **Twelve tests fail** and are left failing, with what was tried in `BLOCKED.md`. The last six came with that data, because many tests use the K20A2 as their engine:
+All stages are built: part 1 (0 to 7), rotary (R0 to R4), part 2 (8 to 13) and the improvement run of December 2026 (14 to 17). After that the estimates of the two Hondas were replaced with sourced data (`docs/BREATHING_DATA.md`). Then valve flow and friction of the piston engines were replaced by Honda's measured curves (same file, F to J). **Eleven things fail** and are left failing, with what was tried in `BLOCKED.md`:
 
 | Stage | Measured | Limit |
 |---|---|---|
-| 5: longer header lowers the torque peak | up by 18 rpm | down by 100 |
-| 6: F20C blind, power | 195.7 hp | 204 |
+| 5: longer header lowers the torque peak | up by 15 rpm | down by 100 |
+| 6: K20A2, speed of peak torque | 2750 rpm | 5100 to 6900 |
 | 7: cross-plane over flat-plane V8, half orders | 15.9 dB | 20 |
+| 7: largest sample step, 30 s over 3 s, no click found | 1.29 | 1.1 |
 | R3: Renesis High Power, torque | 141.5 lb-ft | 143.1 |
 | R4: pulse rate, 1 rotor at 4,000 rpm | third harmonic loudest | first |
-| 13: the two Renesis versions sound different | 0.76 dB | 2 |
-| 6: K20A2, power, its speed, speed of peak torque | 177.9 hp, 8000, 2750 rpm | 180, 7900, 5100 |
-| 8: changing cams at 3,000 rpm changes the filling at 4,000 | 1.7% | 2% |
+| 8: changing cams at 3,000 rpm changes the filling at 4,000 | 0.9% | 2% |
 | 9: a turbo K20A2 at 1.2 bar knocks | no | yes |
-| 7: largest sample step, 30 s over 3 s, no click found | 1.29 | 1.1 |
 | 12: parts that touch, a K20A2 stretched to 60 × 110 mm | 1 | 0 |
-| 16: knock margin lost in air 30 K hotter | 0.90 points | 1 |
+| 13: the two Renesis versions sound different | 0.76 dB | 2 |
+| 14, new: the header's own boost, smallest step and speed against hand | 122 rpm, 32% off | 125, 25% |
+
+### Measured flow and friction, December 2026
+
+Fitted to Honda's flow and friction curves only. No constant or input was fitted to power.
+
+| Engine | Power before | Power now | Target | Torque before | Torque now | Target |
+|---|---|---|---|---|---|---|
+| K20A2 | 177.9 hp at 8000 | 187.7 at 7500 | 200 at 7400 | 136.5 lb-ft at 2750 | 137.6 at 2750 | 142 at 6000 |
+| F20C | 195.7 at 8000 | 209.7 at 8000 | 240 at 8300 | 141.6 at 6250 | 150.0 at 6250 | 153 at 7500 |
+| Renesis High Power | 220.3 at 8750 | same | 238 at 8500 | 141.5 at 5750 | same | 159 at 5500 |
+| Renesis Standard | 197.0 at 8000 | same | 197 at 7200 | 142.9 at 6000 | same | 164 at 5000 |
+
+The K20A2's exhaust bore is unverified: 44 to 54 mm gives 174 to 199 hp. What would help most: a caliper on a stock 2002 RSX Type S pipe, and a measured heat balance.
 
 The seventh of the old list, throttle to sound of the 4-rotor, went from 66.0 to 48.4 ms (limit 50) without anything being done for it (`BLOCKED.md`, 6).
 
@@ -58,7 +70,7 @@ Sources first, values committed before any run, kept whatever they gave. Best so
 | F20C | 198.2 at 8250 | 195.7 at 8000 | 240 at 8300 | 141.6 at 6250 | 141.6 at 6250 | 153 at 7500 |
 | Renesis High Power, Standard | | unchanged | | | unchanged | |
 
-- **The data was not what holds the F20C back.** Honda's measured valve flow is 14 to 16% above the solver's at high lift and its friction 8 to 18% below. With both the F20C would make 211.8 hp and pass. That is the next thing to do, with a new fit for all engines.
+- **The data was not what held the F20C back.** Valve flow and friction were, and both are now as Honda measured them (above).
 - **The header test** reads the intake's hump at every length. The header's own hump moves down from 5000 to 2750 rpm, as it should.
 
 ### Improvement run, December 2026
@@ -109,18 +121,18 @@ Machine: i7-13620H, 16 threads, 32 GB, NVIDIA RTX 4070 Mobile and Intel UHD, KDE
 ### Stage 5
 - Firing order exact for every preset and 24 made-up layouts. Cross-plane V8: gaps in a bank 180, 270, 180, 90. Flat-plane: all 180.
 - Best volumetric efficiency of a plain 4-valve four: 1.06 (limits 0.8 to 1.15).
-- Runner 250 to 500 mm lowers the torque peak by 636 rpm. **Header 400 to 900 mm: +18 rpm, fails.**
+- Runner 250 to 500 mm lowers the torque peak by 636 rpm. **Header 400 to 900 mm: +15 rpm, fails.**
 - Cycle to cycle 0.14% at worst (limit 0.5%). Air and fuel in against exhaust out: 0.02%.
 
 ### Stage 6
 | | Measured | Target | Limits | |
 |---|---|---|---|---|
-| K20A2 power | 177.9 hp at 8000 rpm | 200 at 7400 | 180 to 220, 6900 to 7900 | **fails** by 1.2%, and in speed |
-| K20A2 torque | 136.5 lb-ft at 2750 rpm | 142 at 6000 | 127.8 to 156.2, 5100 to 6900 | passes, **fails** in speed |
-| F20C power, blind | 195.7 hp at 8000 rpm | 240 at 8300 | 204 to 276, 7500 to 9100 | **fails by 4.1%** |
-| F20C torque, blind | 141.6 lb-ft at 6250 rpm | 153 at 7500 | 130 to 176 | pass |
+| K20A2 power | 187.7 hp at 7500 rpm | 200 at 7400 | 180 to 220, 6900 to 7900 | pass |
+| K20A2 torque | 137.6 lb-ft at 2750 rpm | 142 at 6000 | 127.8 to 156.2, 5100 to 6900 | passes, **fails** in speed |
+| F20C power, blind | 209.7 hp at 8000 rpm | 240 at 8300 | 204 to 276, 7500 to 9100 | pass |
+| F20C torque, blind | 150.0 lb-ft at 6250 rpm | 153 at 7500 | 130 to 176 | pass |
 
-The K20A2 is nearly flat in power from 7750 to 8000 rpm. Its torque has two humps, 136.5 lb-ft at 2750 on the low cams and 126.7 at 7000 on the high ones. Efficiency at full load 22 to 29%, exhaust 1100 K. A full sweep of one engine takes about 4 s. Every run is in `docs/CALIBRATION.md`.
+The K20A2's torque has two humps, 137.6 lb-ft at 2750 rpm on the low cams and 136.9 at 7000 on the high ones. Efficiency at full load 22 to 29%, exhaust 1100 K. A full sweep of one engine takes about 4 s. Every run is in `docs/CALIBRATION.md`.
 
 ### Stage 7
 - Live torque within 10% of Solve at five speeds, on each of the three live grids.

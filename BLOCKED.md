@@ -1,8 +1,10 @@
 # Blocked
 
-Twelve tests fail, and are left failing with their limits unchanged. Six are old: 1 to 5 and 7. Six came in December 2026 with the sourced data of the K20A2, which many tests use as their engine: 8 to 13. No code changed for them, and for each the cause was found by putting in one group of data at a time or by a run of its own. Number 6 passes since the live engine has temperatures, though nothing was done about it.
+After Honda's measured flow and friction (December 2026, `docs/BREATHING_DATA.md`, F to J) these fail, with limits unchanged: 2 to 5, 7 to 12 and the new 14. **Now passing: 1, the F20C's power; 13, the knock margin in hot air; and of 8 the K20A2's power and its speed.** Number 6 passes too. Text below that names other values for a number is from before; the first line of each has today's.
 
 ## 1. Stage 6: F20C blind, peak power
+
+**Passes since December 2026: 209.7 hp at 8000 rpm, limit 204.** The solver's high-lift valve flow was up to 14% too low and its friction too high. Both now follow what Honda measured, fitted to those curves only; no constant was fitted to power. What is left of the gap to 240 is ranked in `docs/BREATHING_DATA.md`, J. What follows was written when it failed.
 
 **198.2 hp against a lower limit of 204 (240 less 15%).** Misses by 2.8%. Peak speed (8250 rpm), peak torque (141.6 lb-ft), efficiency and exhaust temperature pass.
 
@@ -33,6 +35,8 @@ A measured F20C cam card and manifold drawings would settle the second point.
 | All of the fuel's evaporation heat taken from the air | 206.0 hp, passes | contradicts the measured gain of direct over port injection |
 
 ## 2. Stage 5: a longer header moves the torque peak to lower rpm
+
+**Now +15 rpm, from 5931 to 5947; it was +18.** A test of the header's own boost is number 14.
 
 **Header 400 to 900 mm moves the peak by +18 rpm, from 5951 to 5968. The test wants at least 100 rpm lower.** The same test for the intake runner passes, by 636 rpm.
 
@@ -130,7 +134,9 @@ Since the live engine has temperatures: 0.76 dB. The numbers below are from befo
 
 ## 8. Stage 6: the K20A2 with sourced data
 
-**177.9 hp (at least 180), power peak at 8000 rpm (at most 7900), torque peak at 2750 rpm (5100 to 6900).** It passed all three with the old estimates: 188.5 hp at 7750 and 136.5 lb-ft at 6750. Peak torque, 136.5 lb-ft, and efficiency still pass. Every step is in `docs/BREATHING_DATA.md`.
+**Now 187.7 hp at 7500 rpm, both pass. The torque peak still fails: 137.6 lb-ft at 2750 rpm, limit 5100 to 6900.** The high cam's hump is 136.9 at 7000, 0.7 lower. One group undone at a time: the 48 mm pipe, unverified, holds that hump down by 9 lb-ft, the new cams by 3. With either undone the high cam's hump is the higher one, but at 7000 rpm with the 54 mm pipe, still outside the limit; with the old cams at 6750, inside. The cams are the maker's and now shown to be the American ones, so undoing them is no answer. The speed of that hump depends on runner and header lengths and cam timing, all estimates.
+
+Before the measured laws: **177.9 hp (at least 180), power peak at 8000 rpm (at most 7900), torque peak at 2750 rpm (5100 to 6900).** It passed all three with the old estimates: 188.5 hp at 7750 and 136.5 lb-ft at 6750. Peak torque, 136.5 lb-ft, and efficiency still pass. Every step is in `docs/BREATHING_DATA.md`.
 
 - **Power:** cams and ports from the FIA's form change it by 0.2 hp together. The exhaust pipe of 48 mm, as two owners give it, takes 10 hp.
 - **Speed of peak power:** the curve is flat near its top, and the new cams are open longer. With them alone it is already 8000.
@@ -140,13 +146,19 @@ Since the live engine has temperatures: 0.76 dB. The numbers below are from befo
 
 ## 9. Stage 8: changing cams at 3,000 instead of 5,800 rpm
 
-**The filling at 4000 rpm changes by 1.7%, the test wants 2%.** With the old data it was 7.7%. The test takes the K20A2 as its engine. One group of data at a time: cams 4.3%, ports 3.3%, exhaust pipe 1.7%. The control works. The high cam of the FIA's form has less lift and longer duration than the old one, which helps less at 4000 rpm, and the narrow pipe holds back the rest.
+**Now 0.9%, further from the limit.** At 4000 rpm the high cam gains little over the low one, 0.954 against 0.945 filling. Probably because the low cam gains more from the better valve flow. With the old laws the difference is 1.7%, with a 54 mm pipe 2.3%, with the old cams 5.6%. It is the maker's cam and the unverified pipe together, not a control that does nothing: the switch works.
+
+Before: **the filling at 4000 rpm changes by 1.7%, the test wants 2%.** With the old data it was 7.7%. The test takes the K20A2 as its engine. One group of data at a time: cams 4.3%, ports 3.3%, exhaust pipe 1.7%. The control works. The high cam of the FIA's form has less lift and longer duration than the old one, which helps less at 4000 rpm, and the narrow pipe holds back the rest.
 
 ## 10. Stage 9: knock at 1.2 bar of boost
+
+**The same now.** Boost with the pipe at 48, 51 and 54 mm: 0.77, 1.01 and 1.19 bar of the 1.2 asked for. With 54 the spark is held back by knock, as the test wants.
 
 **The spark is not held back by knock, the test wants that it is.** The test puts a turbo on the K20A2 at 9:1. With the 48 mm pipe behind the turbine the turbo makes 0.79 bar instead of the 1.2 asked for, so the charge stays 12 K cooler and doesn't knock. With the 54 mm pipe, and the new cams and ports, it knocks as before. The other checks of boost and knock pass, among them that boost costs advance. A real car with a turbo gets a wider pipe; the test's engine would need one too, but choosing the test's engine by its result would be bending the test.
 
 ## 11. Stage 7: largest step between two samples, 30 s over 3 s
+
+**The same now, 1.29** (0.0063 in 3 s, 0.0081 in 30 s).
 
 **1.29, limit 1.1.** The test looks for clicks: the K20A2 at 5000 rpm, full throttle, 1.5 s after a start. There is no click. The largest step rises evenly, from 0.006 in the first 3 s to 0.008 after 20 s, over 5 to 10 samples of an ordinary pressure front, the same with five other seeds. The sound gets louder as walls and pipes warm: in 2 minutes its level rises by 33%, and with the old data by 35%. With the old data the steepest front hardly grew with it, 1.04 to 1.07. After a minute of running the ratio is 1.04 and 1.15 with two seeds. The narrow pipe also halves the level, which makes the front the larger part of the sound. The separate search for clicks in every engine still passes.
 
@@ -156,4 +168,26 @@ Since the live engine has temperatures: 0.76 dB. The numbers below are from befo
 
 ## 13. Stage 16: knock margin lost in hot air
 
-**0.90 points lost between 15 and 45 °C, the test wants 1.** That is Solve at 5000 rpm with the spark 6° late: 52.4 to 51.5%. The live engine at 6500 rpm loses 10 points, 9 to -1%. With the old data Solve lost 4.1. Hot air is thinner as well as hotter. With the new data the peak pressure falls from 64.5 to 57.4 bar, which nearly makes up for the heat; with the old it stayed at 61. With only the new cams the margin even rises by 4.8 points. So this check hangs on where the engine's breathing stands at one speed. Torque in hot air and the spark of the turbo engine pass.
+**Passes since the measured laws: 1.03 points, just.** With so little to spare any change of breathing can turn it again.
+
+Before: **0.90 points lost between 15 and 45 °C, the test wants 1.** That is Solve at 5000 rpm with the spark 6° late: 52.4 to 51.5%. The live engine at 6500 rpm loses 10 points, 9 to -1%. With the old data Solve lost 4.1. Hot air is thinner as well as hotter. With the new data the peak pressure falls from 64.5 to 57.4 bar, which nearly makes up for the heat; with the old it stayed at 61. With only the new cams the margin even rises by 4.8 points. So this check hangs on where the engine's breathing stands at one speed. Torque in hot air and the spark of the turbo engine pass.
+
+## 14. Stage 14: the header's own boost follows its length
+
+New in December 2026, limits set from a hand calculation and committed before the first run (`docs/BREATHING_DATA.md`, I). Three checks, two fail:
+
+| | Measured | Limit |
+|---|---|---|
+| Smallest step to a lower speed, 100 mm longer | 122 rpm | 125 |
+| Fall from 400 to 900 mm against hand | 52% | 50%, passes |
+| Worst speed against hand | 32% off | 25% |
+
+1. The first version compared with engines of 5 and 6 m headers. They had echoes of their own, up to 21.6 N m apart. Now the mean of eight lengths, known to 1.3 N m. Results of both are written down.
+2. **The boost does move down at every step:** 5008, 4454, 4124, 3867, 3745, 2809 rpm. By hand 7364, 5761, 4759, 4048, 3660, 3170.
+3. From 600 mm up the two agree within about 13%. At 400 mm the hand calculation is 47% above the solver.
+
+**Best explanation.** The direction is right. The formula takes the pulse as one sharp crest and the overlap as one moment. A 400 mm header returns its echo in 1.9 ms, while the blowdown itself still runs, so the formula is at its weakest there. The other miss is 3 rpm. Neither limit was moved.
+
+## Seen once: speed tests on 25 December 2026
+
+In the first full check of this work the four-cylinder took 131% of a core (limit 50) and the V12 122% of real time (limit 100). Three runs later the same evening on a quiet computer gave 33, 30, 29% and 39, 38, 39%, as before. Something else must have used the processor in those seconds; what, isn't known. That check also had the 4-rotor's throttle at 56.7 ms: the new friction law was summed in another order, which changed the last digit for rotaries and with it their uneven idle. Rotaries are now bit for bit as before, and it is 48.4 again (number 6).

@@ -466,3 +466,21 @@ Short by 30.3 hp. Each line is one change by a plausible or round amount, for ra
 | Cam timing, advance | weak | **estimate** | made up |
 | Exhaust pipe | weak, one owner | **unverified**, 44 to 54 mm | made up |
 | Header lengths, exhaust valve flow, wall heat | estimate | estimate | made up |
+
+### The six failures of the K20A2, and sound, temperature, speed
+
+| Test | Before | Now | |
+|---|---|---|---|
+| 6: power; its speed; speed of peak torque | 177.9; 8000; 2750 | 187.7; 7500; 2750 | the first two pass |
+| 7: largest sample step | 1.29 | 1.29 | fails, no click |
+| 8: earlier cam change, filling | 1.7% | 0.9% | fails; 2.3% with a 54 mm pipe |
+| 9: knock at 1.2 bar | no | no | fails; yes with a 54 mm pipe |
+| 12: parts that touch, a stretched copy | 1 | 1 | fails, only a drawing |
+| 16: knock margin in hot air | 0.90 | 1.03 | passes, just |
+
+- **Live torque** is within 3.2% of Solve on the K20A2 at five speeds.
+- **Temperature:** all of stage 16 passes. Cold oil still adds friction, on the measured A + C Sp.
+- **V12 at 8400 rpm:** 38 to 39% of real time, as before (37.8).
+
+Each failure is explained in `BLOCKED.md`.
+
