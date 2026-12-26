@@ -91,7 +91,7 @@ struct Calibration {
   double friction_A_Pa = 0.2e5;
   double friction_C_Pa_s_m = 0.094e5;
   double valve_discharge = 0.96;
-  double measured_flow = 1, measured_friction = 1;  // for studies only: times the measured laws below
+  double measured_flow = 1, measured_friction = 1;  // for studies only: times the measured laws; 0 is the law of before
 
   // Friction, S. K. Chen and P. F. Flynn, SAE 650733: FMEP = A + B p_max + C Sp + D Sp^2. Pumping is not in it.
   // B and D are fixed at commonly used values (https://x-engineer.org/mechanical-efficiency-friction-mean-effective-pressure-fmep/).

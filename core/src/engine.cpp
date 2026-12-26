@@ -17,7 +17,7 @@ double intake_area(double L, double D, double level) {
   return level * curtain * std::pow(1 + std::pow(curtain / throat, 2.6), -1 / 2.6);
 }
 Friction friction_law(const EngineSpec& s, const Calibration& cal) {
-  if (s.rotary() || s.measured == Measured::None) return {cal.friction_A_Pa / 1e5, cal.friction_C_Pa_s_m / 1e5, Calibration::friction_D_Pa_s2_m2 / 1e5, 0};
+  if (s.rotary() || s.measured == Measured::None || cal.measured_friction <= 0) return {cal.friction_A_Pa / 1e5, cal.friction_C_Pa_s_m / 1e5, Calibration::friction_D_Pa_s2_m2 / 1e5, 0};
   Friction f = s.measured == Measured::F20C ? kFrictionF20C : kFrictionF20B;
   f.A *= cal.measured_friction; f.C *= cal.measured_friction; f.E *= cal.measured_friction;
   return f;

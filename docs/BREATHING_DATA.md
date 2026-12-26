@@ -355,3 +355,19 @@ The hand calculation, made before the first run. The blowdown's crest leaves the
 Limits: every step lower by at least 125 rpm, the grid (hand: 388 or more); a whole fall of at least half of hand's 4194 rpm; each speed within 25% of hand, from 10% for the time of the echo and 13% for the width of the overlap. I knew the sweep of part E when I set them: there the gain, measured differently, peaked from 5000 down to 2750 rpm. By that the 400 mm header may miss the 25%. The limit comes from the calculation and stays.
 
 **First run, failed, and a fault in the test.** With 5 and 6 m headers as the reference the humps were at 5238, 4286, 4214, 3770, 3742 and 2896 rpm. Smallest step 27 rpm (limit 125), whole fall 56% of hand (limit 50), worst speed 29% off (limit 25). But the two reference engines differed by up to 21.6 N m, more than the gain being measured. Runs of 3 to 12 m, reference only, show why: no length is free of echoes, each has late ones of about ±10 N m at speeds of its own. The test now subtracts the mean of eight lengths, 5 to 12 m. This was changed after seeing the failure, but for a reason that doesn't depend on it, and it was committed before its first run. Limits, engine and choice of hump are the same.
+
+**Result with the sound reference**, known to 1.3 N m:
+
+| Header, mm | 400 | 500 | 600 | 700 | 800 | 900 |
+|---|---|---|---|---|---|---|
+| Boost by hand, rpm | 7364 | 5761 | 4759 | 4048 | 3660 | 3170 |
+| Boost in the solver, rpm | 5008 | 4454 | 4124 | 3867 | 3745 | 2809 |
+| its size, N m | +10.3 | +11.8 | +12.2 | +12.7 | +10.1 | +9.4 |
+
+| Check | Measured | Limit | |
+|---|---|---|---|
+| Smallest step | 122 rpm lower | at least 125 | **fails, by 3 rpm** |
+| Whole fall, share of hand's | 52% | at least 50% | passes |
+| Worst speed against hand | 32% off, at 400 mm; 23% at 500, 13% or less from 600 up | at most 25% | **fails** |
+
+**The header's boost does fall as the header gets longer, at every step, by 2199 rpm in all.** From 600 mm up it lies within 13% of the hand calculation. For short headers the calculation is too high: it treats the pulse as a sharp crest and the overlap as an instant, and at 400 mm the echo takes less time than the blowdown lasts. So the two misses say that hand calculation and solver agree on direction, not closely on speed. Both limits stay, and the test stays failing.
